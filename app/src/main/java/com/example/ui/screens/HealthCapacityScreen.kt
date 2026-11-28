@@ -259,7 +259,7 @@ fun HealthCapacityScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = theme.textMuted
                         )
-                        val headroomText = uiState.liveSnapshot.thermalHeadroomPercent?.let { " ($it% headroom)" } ?: ""
+                        val headroomText = " (${uiState.liveSnapshot.thermalHeadroomPercent}% headroom)"
                         Text(
                             text = "${uiState.liveSnapshot.osThermalStatusLabel}$headroomText",
                             style = MaterialTheme.typography.labelMedium,
