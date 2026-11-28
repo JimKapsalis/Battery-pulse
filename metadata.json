@@ -1,0 +1,6 @@
+{
+  "name": "Battery Pulse",
+  "description": "Precision real-time battery telemetry, background charge cycle & thermal monitoring, and dynamic per-charge mAh capacity & health calibration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

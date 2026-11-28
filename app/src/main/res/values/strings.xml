@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">Battery Pulse</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_apps">App Usage</string>
+    <string name="nav_health">Health</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="status_calculating">Calculating…</string>
+    <string name="status_charging">Charging</string>
+    <string name="status_discharging">Discharging</string>
+    <string name="status_full">Full Charged</string>
+    <string name="status_not_charging">Plugged • Idle</string>
+
+    <string name="service_notification_channel_name">Battery Pulse Telemetry Monitor</string>
+    <string name="service_notification_channel_desc">Zero-wakelock real-time battery charge cycle, capacity, and thermal monitor</string>
+    <string name="service_running_title">Battery Pulse • Active Telemetry</string>
+
+    <string name="health_calculating_title">Calculating Battery Health…</string>
+    <string name="health_calculating_subtitle">Plug in and charge at least +15% ΔSoC so Battery Pulse can integrate coulomb flow (mAh) and calibrate your real battery capacity against design capacity.</string>
+    <string name="btn_calibrate_design_capacity">Configure Design Capacity</string>
+    <string name="btn_simulate_charge_session">Record Calibration Charge</string>
+    <string name="bg_monitor_active">Eco-Background Monitor Active</string>
+    <string name="bg_monitor_paused">Background Monitor Paused</string>
+
+    <string name="widget_name">Battery Pulse Widget</string>
+    <string name="widget_description">Real-time battery percentage, live current, and thermal status</string>
+</resources>

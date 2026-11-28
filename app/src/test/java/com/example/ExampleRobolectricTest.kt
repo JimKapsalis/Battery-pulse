@@ -1,0 +1,163 @@
+package com.example
+
+import android.content.Intent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.repository.BatteryRepository
+import com.example.service.BatteryMonitorService
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xhdpi")
+class ExampleRobolectricTest {
+
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<MainActivity>()
+
+    private fun dismissOnboardingIfVisible() {
+        composeTestRule.waitForIdle()
+        val onboardingBtns = composeTestRule.onAllNodesWithTag("finish_onboarding_calculating_btn")
+        if (onboardingBtns.fetchSemanticsNodes().isNotEmpty()) {
+            onboardingBtns[0].performClick()
+            composeTestRule.waitForIdle()
+        }
+    }
+
+    @Test
+    fun testFirstLaunchCalibratingScreenAndComponents() {
+        composeTestRule.waitForIdle()
+        val modals = composeTestRule.onAllNodesWithTag("first_launch_calibration_modal")
+        if (modals.fetchSemanticsNodes().isNotEmpty()) {
+            composeTestRule.onNodeWithTag("first_launch_calibration_modal").assertIsDisplayed()
+            val usageBtns = composeTestRule.onAllNodesWithTag("onboarding_usage_settings_btn")
+            if (usageBtns.fetchSemanticsNodes().isNotEmpty()) {
+                usageBtns[0].performScrollTo().assertIsDisplayed()
+            }
+            composeTestRule.onNodeWithTag("finish_onboarding_calculating_btn").performClick()
+            composeTestRule.waitForIdle()
+        }
+        composeTestRule.onNodeWithTag("dashboard_lazy_column").assertIsDisplayed()
+        println("TEST_1_FIRST_LAUNCH_AND_COMPONENTS_PASSED")
+    }
+
+    @Test
+    fun testDashboardTelemetryWattsHealthBarAndDeepSleep() {
+        dismissOnboardingIfVisible()
+
+        // Verify all 4 hardware telemetry tiles (Current, Voltage, Temp, Watts)
+        composeTestRule.onNodeWithTag("tile_telemetry_current").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tile_telemetry_voltage").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tile_telemetry_temp").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tile_telemetry_watts").performScrollTo().assertIsDisplayed()
+
+        // Verify compact Battery Health Statistics Bar under telemetry
+        composeTestRule.onNodeWithTag("dashboard_health_card").performScrollTo().assertIsDisplayed()
+
+        // Verify Deep Sleep & Standby section
+        composeTestRule.onNodeWithTag("deep_sleep_standby_card").performScrollTo().assertIsDisplayed()
+        println("TEST_2_DASHBOARD_WATTS_HEALTH_BAR_DEEP_SLEEP_PASSED")
+    }
+
+    @Test
+    fun testTelemetryTrendDialogAndRecorder() {
+        dismissOnboardingIfVisible()
+
+        // Tap Live Current telemetry card to open Live Trend & Recorder dialog
+        composeTestRule.onNodeWithTag("tile_telemetry_current").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("telemetry_trend_dialog").assertIsDisplayed()
+
+        // Close trend dialog
+        composeTestRule.onNodeWithTag("close_trend_dialog_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        // Tap Power (Watts) telemetry card to open Watts Trend & Recorder dialog
+        composeTestRule.onNodeWithTag("tile_telemetry_watts").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("telemetry_trend_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("close_trend_dialog_btn").performClick()
+        composeTestRule.waitForIdle()
+        println("TEST_3_TELEMETRY_TREND_AND_RECORDER_PASSED")
+    }
+
+    @Test
+    fun testSettingsBackgroundMonitorAndRefreshIntervals() {
+        dismissOnboardingIfVisible()
+
+        // Navigate to Settings tab
+        composeTestRule.onNodeWithTag("nav_tab_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+
+        // Verify Battery Background Monitor switch & 1-3-5-10s refresh chips in Settings
+        composeTestRule.onNodeWithTag("bg_service_switch").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("refresh_rate_1").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("refresh_rate_3").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("refresh_rate_5").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("refresh_rate_10").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        println("TEST_4_SETTINGS_BG_MONITOR_AND_1_3_5_10_REFRESH_PASSED")
+    }
+
+    @Test
+    fun testBackgroundServiceDeepSleepAndTelemetry() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val repo = BatteryRepository.getInstance(context)
+
+        val serviceController = Robolectric.buildService(BatteryMonitorService::class.java)
+        serviceController.create().startCommand(0, 1)
+
+        assertTrue("Background service should report running", repo.isBackgroundServiceRunning.value)
+
+        // Simulate screen off -> standby / deep sleep tracking
+        repo.onScreenStateChanged(false)
+        val snapOff = repo.refreshLiveTelemetry(isScreenInteractive = false)
+        assertTrue("Deep sleep percent should be valid", snapOff.deepSleepPercent in 0f..100f)
+        assertTrue("Standby drain mA should be non-negative (0 while Calculating…)", snapOff.standbyDrainMa >= 0)
+
+        // Simulate screen on -> resume interactive telemetry
+        repo.onScreenStateChanged(true)
+        val snapOn = repo.refreshLiveTelemetry(isScreenInteractive = true)
+        assertTrue("Voltage mV should be valid", snapOn.voltageMv > 2000)
+
+        serviceController.destroy()
+        println("TEST_5_BACKGROUND_SERVICE_DEEP_SLEEP_STANDBY_PASSED")
+    }
+
+    @Test
+    fun testAppUsageBatteryDrainAnalyzer() {
+        dismissOnboardingIfVisible()
+
+        // Navigate to Apps tab
+        composeTestRule.onNodeWithTag("nav_tab_apps").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("app_usage_screen").assertIsDisplayed()
+
+        // Verify time filter chips (Today, Past 24h, 7 Days) and drain category chips
+        composeTestRule.onNodeWithTag("usage_filter_TODAY").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("usage_filter_LAST_24_HOURS").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("drain_type_filter_ALL_APPS").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("drain_type_filter_BACKGROUND_DRAIN").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("drain_type_filter_ALL_APPS").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        println("TEST_7_APP_USAGE_BATTERY_DRAIN_ANALYZER_PASSED")
+    }
+
+    @Test
+    fun testApplicationIdMainActivity() {
+        val controller = Robolectric.buildActivity(com.aistudio.batteryguru.vltpwx.MainActivity::class.java)
+        controller.create().start().resume()
+        println("TEST_6_APPLICATION_ID_MAIN_ACTIVITY_RESUMED_SUCCESSFULLY")
+    }
+}

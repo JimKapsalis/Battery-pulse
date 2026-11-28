@@ -1,0 +1,478 @@
+package com.example
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Thermostat
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.repository.BatteryHealthCalculationState
+import com.example.service.BatteryMonitorService
+import com.example.ui.BatteryGuruUiState
+import com.example.ui.BatteryGuruViewModel
+import com.example.ui.components.BatteryGuruCrestLogo
+import com.example.ui.components.DesignCapacityDialog
+import com.example.ui.components.FirstLaunchCalibrationWizard
+import com.example.ui.components.RecordCalibrationChargeDialog
+import com.example.ui.components.SystemSettingsHelper
+import com.example.ui.components.ThemePickerDialog
+import com.example.ui.screens.AppUsageScreen
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.HealthCapacityScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.AppVisualTheme
+import com.example.ui.theme.LocalAppVisualTheme
+import com.example.ui.theme.MyApplicationTheme
+import java.util.Locale
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Settings
+
+enum class BatteryGuruDestination(
+    val routeId: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    DASHBOARD("dashboard", R.string.nav_dashboard, Icons.Filled.Speed, Icons.Outlined.Speed),
+    APP_USAGE("apps", R.string.nav_apps, Icons.Filled.Apps, Icons.Outlined.Apps),
+    HEALTH("health", R.string.nav_health, Icons.Filled.HealthAndSafety, Icons.Outlined.HealthAndSafety),
+    SETTINGS("settings", R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
+}
+
+open class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val viewModel: BatteryGuruViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val activeTheme = AppVisualTheme.fromId(uiState.settings.selectedThemeId)
+
+            MyApplicationTheme(visualTheme = activeTheme) {
+                BatteryGuruApp(viewModel = viewModel, uiState = uiState)
+            }
+        }
+    }
+}
+
+@Composable
+fun BatteryGuruApp(
+    viewModel: BatteryGuruViewModel,
+    uiState: BatteryGuruUiState
+) {
+    val theme = LocalAppVisualTheme.current
+    val context = LocalContext.current
+
+    var currentTabOrdinal by rememberSaveable { mutableIntStateOf(0) }
+    val currentTab = BatteryGuruDestination.entries.getOrElse(currentTabOrdinal) {
+        BatteryGuruDestination.DASHBOARD
+    }
+    var showCalibrationDialog by rememberSaveable { mutableStateOf(false) }
+    var showDesignCapacityDialog by rememberSaveable { mutableStateOf(false) }
+    var showThemePickerDialog by rememberSaveable { mutableStateOf(false) }
+    var manualOpenScannerWizard by rememberSaveable { mutableStateOf(false) }
+    var hasDismissedOnboardingInSession by rememberSaveable { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        if (uiState.settings.isBackgroundServiceEnabled) {
+            BatteryMonitorService.startService(context)
+        }
+    }
+
+    val requestNotificationRuntime: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                try {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.settings.isBackgroundServiceEnabled) {
+        if (uiState.settings.isBackgroundServiceEnabled) {
+            BatteryMonitorService.startService(context)
+        } else {
+            BatteryMonitorService.stopService(context)
+        }
+    }
+
+    val showCalibrationOnboarding =
+        (!uiState.settings.hasCompletedFirstLaunchCalibration && !hasDismissedOnboardingInSession) ||
+            manualOpenScannerWizard
+
+    if (showCalibrationOnboarding) {
+        BackHandler {
+            if (manualOpenScannerWizard || SystemSettingsHelper.isIgnoringBatteryOptimizations(context)) {
+                manualOpenScannerWizard = false
+                hasDismissedOnboardingInSession = true
+                viewModel.completeFirstLaunchCalibration(false)
+            }
+        }
+        FirstLaunchCalibrationWizard(
+            snapshot = uiState.liveSnapshot,
+            designCapacityMah = uiState.settings.designCapacityMah,
+            onRequestNotificationRuntimePermission = requestNotificationRuntime,
+            onOpenNotificationSystemSettings = {
+                SystemSettingsHelper.openNotificationSettings(context)
+            },
+            onOpenBackgroundSystemSettings = {
+                SystemSettingsHelper.openBackgroundBatterySettings(context)
+            },
+            onCompleteInitialCalibration = { performBaselineCalibration ->
+                manualOpenScannerWizard = false
+                hasDismissedOnboardingInSession = true
+                viewModel.completeFirstLaunchCalibration(performBaselineCalibration)
+            }
+        )
+        return
+    }
+
+    if (currentTab != BatteryGuruDestination.DASHBOARD) {
+        BackHandler {
+            currentTabOrdinal = BatteryGuruDestination.DASHBOARD.ordinal
+        }
+    }
+
+    if (showThemePickerDialog) {
+        ThemePickerDialog(
+            currentTheme = AppVisualTheme.fromId(uiState.settings.selectedThemeId),
+            onSelectTheme = { chosen ->
+                viewModel.selectVisualTheme(chosen.id)
+            },
+            onDismiss = { showThemePickerDialog = false }
+        )
+    }
+
+    if (showCalibrationDialog) {
+        RecordCalibrationChargeDialog(
+            designCapacityMah = uiState.settings.designCapacityMah,
+            currentTempC = uiState.liveSnapshot.temperatureC,
+            onDismiss = { showCalibrationDialog = false },
+            onConfirmRecord = { startSoc, endSoc, chargedMah, peakTempC, avgCurrentMa, chargerType, durationMins ->
+                viewModel.recordCalibratedCharge(
+                    startSoc = startSoc,
+                    endSoc = endSoc,
+                    chargedMah = chargedMah,
+                    peakTempC = peakTempC,
+                    avgCurrentMa = avgCurrentMa,
+                    chargerType = chargerType,
+                    durationMinutes = durationMins
+                )
+            }
+        )
+    }
+
+    if (showDesignCapacityDialog) {
+        DesignCapacityDialog(
+            currentDesignCapacityMah = uiState.settings.designCapacityMah,
+            onDismiss = { showDesignCapacityDialog = false },
+            onSaveCapacity = { newCap ->
+                viewModel.updateDesignCapacityMah(newCap)
+            }
+        )
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(theme.background)
+    ) {
+        val isExpandedScreen = maxWidth >= 680.dp
+
+        Scaffold(
+            containerColor = theme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                BatteryGuruTopBar(
+                    uiState = uiState,
+                    onClickHealthBadge = { currentTabOrdinal = BatteryGuruDestination.HEALTH.ordinal },
+                    onOpenThemePicker = { showThemePickerDialog = true },
+                    onRefreshTelemetry = { viewModel.refreshNow() }
+                )
+            },
+            bottomBar = {
+                if (!isExpandedScreen) {
+                    NavigationBar(
+                        containerColor = theme.surface,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.border(
+                            width = 1.dp,
+                            color = theme.outline.copy(alpha = 0.6f)
+                        )
+                    ) {
+                        BatteryGuruDestination.entries.forEach { dest ->
+                            val selected = currentTab == dest
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { currentTabOrdinal = dest.ordinal },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = stringResource(dest.labelRes)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(dest.labelRes),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Color(0xFF001F0E),
+                                    selectedTextColor = theme.primaryAccent,
+                                    indicatorColor = theme.primaryAccent,
+                                    unselectedIconColor = theme.textSecondary,
+                                    unselectedTextColor = theme.textSecondary
+                                ),
+                                modifier = Modifier.testTag("nav_tab_${dest.routeId}")
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isExpandedScreen) {
+                    NavigationRail(
+                        containerColor = theme.surface,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        BatteryGuruDestination.entries.forEach { dest ->
+                            val selected = currentTab == dest
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { currentTabOrdinal = dest.ordinal },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = stringResource(dest.labelRes)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(dest.labelRes),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = Color(0xFF001F0E),
+                                    selectedTextColor = theme.primaryAccent,
+                                    indicatorColor = theme.primaryAccent,
+                                    unselectedIconColor = theme.textSecondary,
+                                    unselectedTextColor = theme.textSecondary
+                                ),
+                                modifier = Modifier.testTag("nav_rail_${dest.routeId}")
+                            )
+                        }
+                    }
+                }
+
+                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+                    },
+                    label = "screen_transition",
+                    modifier = Modifier.weight(1f)
+                ) { targetDestination ->
+                    when (targetDestination) {
+                        BatteryGuruDestination.DASHBOARD -> DashboardScreen(
+                            uiState = uiState,
+                            onNavigateToHealth = { currentTabOrdinal = BatteryGuruDestination.HEALTH.ordinal },
+                            onNavigateToApps = { currentTabOrdinal = BatteryGuruDestination.APP_USAGE.ordinal },
+                            onNavigateToSettings = { currentTabOrdinal = BatteryGuruDestination.SETTINGS.ordinal }
+                        )
+                        BatteryGuruDestination.APP_USAGE -> AppUsageScreen(
+                            uiState = uiState,
+                            onSelectRange = { viewModel.loadAppUsage(it) },
+                            onRefresh = { viewModel.loadAppUsage(uiState.selectedUsageRange) }
+                        )
+                        BatteryGuruDestination.HEALTH -> HealthCapacityScreen(
+                            uiState = uiState,
+                            onOpenCalibrationDialog = { showCalibrationDialog = true },
+                            onOpenDesignCapacityDialog = { showDesignCapacityDialog = true },
+                            onResetCalibrations = { viewModel.resetAllCalibrations() }
+                        )
+                        BatteryGuruDestination.SETTINGS -> SettingsScreen(
+                            uiState = uiState,
+                            onSelectTheme = { viewModel.selectVisualTheme(it) },
+                            onUpdateRefreshInterval = { viewModel.updateRefreshIntervalSeconds(it) },
+                            onToggleNotifications = { viewModel.toggleNotificationsEnabled(it) },
+                            onToggleBackgroundMonitor = { viewModel.toggleBackgroundMonitor(it) },
+                            onUpdateThermalThreshold = { viewModel.updateThermalThreshold(it) },
+                            onUpdateChargeLimit = { viewModel.updateChargeLimit(it) },
+                            onSelectBenchMode = { viewModel.selectBenchMode(it) },
+                            onOpenHardwareScannerWizard = { manualOpenScannerWizard = true },
+                            onOpenDesignCapacityDialog = { showDesignCapacityDialog = true },
+                            onResetCalibrations = { viewModel.resetAllCalibrations() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatteryGuruTopBar(
+    uiState: BatteryGuruUiState,
+    onClickHealthBadge: () -> Unit,
+    onOpenThemePicker: () -> Unit,
+    onRefreshTelemetry: () -> Unit
+) {
+    val theme = LocalAppVisualTheme.current
+    val snap = uiState.liveSnapshot
+    val sign = if (snap.currentNowMa >= 0) "+" else ""
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(theme.background)
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            BatteryGuruCrestLogo(size = 36.dp)
+            Column {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${snap.socPercent}% • $sign${snap.currentNowMa} mA • ${
+                        String.format(Locale.US, "%.1f°C", snap.temperatureC)
+                    }",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = theme.secondaryAccent
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(
+                onClick = onOpenThemePicker,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(theme.surfaceElevated)
+                    .testTag("theme_picker_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Palette,
+                    contentDescription = "Choose Theme",
+                    tint = theme.primaryAccent,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onRefreshTelemetry,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(theme.surfaceElevated)
+                    .testTag("refresh_telemetry_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = "Refresh Live Telemetry",
+                    tint = theme.textPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
+    }
+}
