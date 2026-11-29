@@ -197,7 +197,7 @@ fun ElectricCoreGauge(
             if (w <= 10f || h <= 10f) return@Canvas
             val cx = w / 2f
             val cy = h / 2f
-            val strokeWidth = 12.dp.toPx()
+            val strokeWidth = 15.dp.toPx()
             val radius = (minOf(w, h) / 2f) - strokeWidth * 1.6f
             val arcTopLeft = Offset(cx - radius, cy - radius)
             val arcSize = Size(radius * 2f, radius * 2f)
@@ -206,27 +206,27 @@ fun ElectricCoreGauge(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        ringColor.copy(alpha = 0.04f),
-                        ringColor.copy(alpha = 0.16f * glowPulse),
+                        ringColor.copy(alpha = 0.05f),
+                        ringColor.copy(alpha = 0.18f * glowPulse),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
-                    radius = radius + strokeWidth * 1.8f
+                    radius = radius + strokeWidth * 1.9f
                 ),
-                radius = radius + strokeWidth * 1.8f,
+                radius = radius + strokeWidth * 1.9f,
                 center = Offset(cx, cy)
             )
 
             // Inner dark obsidian disc
             drawCircle(
-                color = theme.background.copy(alpha = 0.65f),
-                radius = radius - strokeWidth * 0.5f,
+                color = theme.background.copy(alpha = 0.72f),
+                radius = radius - strokeWidth * 0.55f,
                 center = Offset(cx, cy)
             )
 
             // Full 360° background track ring
             drawCircle(
-                color = theme.outline.copy(alpha = 0.35f),
+                color = theme.outline.copy(alpha = 0.32f),
                 radius = radius,
                 center = Offset(cx, cy),
                 style = Stroke(width = strokeWidth)
@@ -236,26 +236,18 @@ fun ElectricCoreGauge(
             if (sweepAngle > 0.5f) {
                 // Soft outer neon bloom arc
                 drawArc(
-                    color = ringColor.copy(alpha = 0.28f * glowPulse),
+                    color = ringColor.copy(alpha = 0.30f * glowPulse),
                     startAngle = -90f,
                     sweepAngle = sweepAngle,
                     useCenter = false,
                     topLeft = arcTopLeft,
                     size = arcSize,
-                    style = Stroke(width = strokeWidth * 1.9f, cap = StrokeCap.Round)
+                    style = Stroke(width = strokeWidth * 1.85f, cap = StrokeCap.Round)
                 )
 
                 // Core high-brightness neon arc
                 drawArc(
-                    brush = Brush.sweepGradient(
-                        colors = listOf(
-                            ringColor.copy(alpha = 0.85f),
-                            ringColor,
-                            Color(0xFF69F0AE),
-                            ringColor
-                        ),
-                        center = Offset(cx, cy)
-                    ),
+                    color = ringColor,
                     startAngle = -90f,
                     sweepAngle = sweepAngle,
                     useCenter = false,
@@ -273,46 +265,21 @@ fun ElectricCoreGauge(
             Text(
                 text = "$socPercent%",
                 style = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = 48.sp,
-                    lineHeight = 52.sp,
+                    fontSize = 44.sp,
+                    lineHeight = 48.sp,
                     fontWeight = FontWeight.ExtraBold
                 ),
-                color = theme.textPrimary
+                color = ringColor
             )
+
+            Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "REMAINING",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    letterSpacing = 1.2.sp
-                ),
-                color = theme.textSecondary
+                text = if (isCharging) "Charging" else statusLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = theme.textSecondary,
+                fontWeight = FontWeight.Medium
             )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Glowing status pill inside the ring ("⚡ Charging" / "⚡ Discharging")
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(ringColor.copy(alpha = 0.14f))
-                    .border(1.dp, ringColor.copy(alpha = 0.55f), RoundedCornerShape(50))
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Bolt,
-                    contentDescription = null,
-                    tint = ringColor,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = if (isCharging) "Charging" else statusLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ringColor,
-                    fontWeight = FontWeight.Bold
-                )
-            }
         }
     }
 }

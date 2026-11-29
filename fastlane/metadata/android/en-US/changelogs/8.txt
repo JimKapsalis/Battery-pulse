@@ -1,0 +1,3 @@
+v1.7 (Build 8):
+- Added interactive Recharts-style 30-Day Historical Battery Health Percentage AreaChart visualization on the Health and Dashboard screens.
+- Includes smooth monotone spline curve, gradient Area fill, dashed CartesianGrid, 7D/14D/30D window toggles, and interactive touch/drag crosshair Tooltip.

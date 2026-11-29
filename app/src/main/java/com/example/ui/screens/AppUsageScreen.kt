@@ -244,168 +244,98 @@ fun AppUsageScreen(
             }
         }
 
-        // 2. Power Drain Analyzer Header & "Overall Battery Usage" Card (matching screenshot-2.jpg)
+        // 2. Top Info Banner matching Screenshot 3 ("Shows battery drain (mAh) and usage time while each app was in the foreground.")
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Power Drain Analyzer",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = theme.textPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Total Drain (${uiState.selectedUsageRange.label})",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = theme.textSecondary
-                    )
-                }
-
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = theme.surface),
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = theme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, theme.outline.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .border(1.5.dp, theme.textSecondary, CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Overall Battery Usage (${uiState.selectedUsageRange.label})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = theme.textPrimary,
-                                fontWeight = FontWeight.Bold
+                        Text(
+                            text = "i",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = theme.textSecondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Shows battery drain (mAh) and usage time while each app was in the foreground.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = theme.textSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(theme.surfaceElevated)
+                            .testTag("refresh_app_usage_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Refresh App Drain",
+                            tint = theme.primaryAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Segmented Time Range Pill Selector (matching Screenshot 3: ✓ 24h | 7 days | Today)
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(50))
+                    .background(theme.surface)
+                    .border(1.dp, theme.outline.copy(alpha = 0.55f), RoundedCornerShape(50))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                UsageTimeRange.entries.forEach { range ->
+                    val isSelected = uiState.selectedUsageRange == range
+                    val shortTitle = when (range) {
+                        UsageTimeRange.TODAY -> "Today"
+                        UsageTimeRange.LAST_24_HOURS -> "24h"
+                        UsageTimeRange.LAST_7_DAYS -> "7 days"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (isSelected) theme.primaryAccent.copy(alpha = 0.22f)
+                                else Color.Transparent
                             )
-
-                            IconButton(
-                                onClick = onRefresh,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(theme.surfaceElevated)
-                                    .testTag("refresh_app_usage_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = "Refresh App Drain",
-                                    tint = theme.primaryAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-
-                        // Split Row: 4-Bar Visual Distribution Chart (Apps, System, Network, Hardware) on left + Total Drain & Estimated Remaining on right
-                        val allItems = usageSummary?.items ?: emptyList()
-                        val totalDrainMah = usageSummary?.totalEstimatedDrainMah?.coerceAtLeast(1f) ?: 1f
-                        val appsFgMah = allItems.filter { !it.isSystemApp }.sumOf { it.foregroundDrainMah.toDouble() }.toFloat()
-                        val sysMah = allItems.filter { it.isSystemApp }.sumOf { it.estimatedDrainMah.toDouble() }.toFloat()
-                        val netBgMah = allItems.sumOf { it.backgroundDrainMah.toDouble() }.toFloat()
-
-                        val appsRatio = if (isCalculatingUsage) 0.88f else (appsFgMah / totalDrainMah).coerceIn(0.32f, 0.95f)
-                        val sysRatio = if (isCalculatingUsage) 0.58f else ((sysMah + totalDrainMah * 0.2f) / totalDrainMah).coerceIn(0.24f, 0.78f)
-                        val netRatio = if (isCalculatingUsage) 0.36f else (netBgMah / totalDrainMah).coerceIn(0.18f, 0.62f)
-                        val hwRatio = if (isCalculatingUsage) 0.18f else 0.18f
-
-                        val snap = uiState.liveSnapshot
-                        val estRemainingText = if (!snap.hasValidRuntimeEstimate || snap.estimatedTimeRemainingMinutes == null) {
-                            "Calculating… (${snap.socPercent}%)"
-                        } else {
-                            val mins = snap.estimatedTimeRemainingMinutes
-                            val days = mins / (60 * 24)
-                            val hrs = (mins % (60 * 24)) / 60
-                            val remM = mins % 60
-                            val dur = when {
-                                days > 0 -> "${days}d ${hrs}h"
-                                hrs > 0 -> "${hrs}h ${remM}m"
-                                else -> "${remM}m"
-                            }
-                            "$dur (${snap.socPercent}%)"
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Left: 4 Vertical Lavender-White Bars (Apps, System, Network, Hardware) matching screenshot-2.jpg
-                            Row(
-                                modifier = Modifier
-                                    .weight(1.1f)
-                                    .height(104.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                DrainDistributionColumnBar(
-                                    label = "Apps",
-                                    fraction = appsRatio,
-                                    barColor = Color(0xFFE0E7FF)
-                                )
-                                DrainDistributionColumnBar(
-                                    label = "System",
-                                    fraction = sysRatio,
-                                    barColor = Color(0xFFC7D2FE)
-                                )
-                                DrainDistributionColumnBar(
-                                    label = "Network",
-                                    fraction = netRatio,
-                                    barColor = Color(0xFFA5B4FC)
-                                )
-                                DrainDistributionColumnBar(
-                                    label = "Hardware",
-                                    fraction = hwRatio,
-                                    barColor = Color(0xFF818CF8)
-                                )
-                            }
-
-                            // Right: Total Drain mAh + Estimated Remaining matching screenshot-2.jpg
-                            Column(
-                                modifier = Modifier.weight(0.95f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                val headlineText = if (isCalculatingUsage) {
-                                    "Calculating…"
-                                } else {
-                                    val totalMah = usageSummary?.totalEstimatedDrainMah?.roundToInt() ?: 0
-                                    "$totalMah mAh"
-                                }
-                                Text(
-                                    text = headlineText,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = theme.textPrimary,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "Total Drain",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = theme.textSecondary
-                                )
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                Text(
-                                    text = "Estimated Remaining:",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.textSecondary
-                                )
-                                Text(
-                                    text = estRemainingText,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = theme.textPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+                            .clickable { onSelectRange(range) }
+                            .padding(vertical = 10.dp)
+                            .testTag("usage_filter_${range.name}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isSelected) "✓  $shortTitle" else shortTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isSelected) theme.primaryAccent else theme.textPrimary,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
                     }
                 }
             }
@@ -534,7 +464,7 @@ fun AppUsageScreen(
                         val standbyRateText = if (snap.hasMeasuredStandbyData && snap.standbyDrainMa > 0) {
                             "${String.format(Locale.US, "%.2f%%/h", snap.standbyDrainPercentPerHour)} (~${snap.standbyDrainMa} mA)"
                         } else {
-                            "0.45%/h (~22 mA)"
+                            "Calculating…"
                         }
                         Column(
                             modifier = Modifier
@@ -606,36 +536,6 @@ fun AppUsageScreen(
             }
         }
 
-        // 3. Time Range Filter Chips (Today / Past 24h / 7 Days)
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                UsageTimeRange.entries.forEach { range ->
-                    val isSelected = uiState.selectedUsageRange == range
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectRange(range) },
-                        label = {
-                            Text(
-                                text = range.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = theme.primaryAccent.copy(alpha = 0.22f),
-                            selectedLabelColor = theme.primaryAccent,
-                            containerColor = theme.surface,
-                            labelColor = theme.textSecondary
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("usage_filter_${range.name}")
-                    )
-                }
-            }
-        }
 
         // 4. Drain Category Filter Chips (All Drainers / Installed Apps / Background Drain / System)
         item {
@@ -836,13 +736,6 @@ private fun AppBatteryUsageRow(
     onClick: () -> Unit
 ) {
     val theme = LocalAppVisualTheme.current
-    // Color-grade strictly by share % so low-drain apps (2%, 8%) are yellow/emerald and never red
-    val pillAccent = when {
-        item.usagePercentage >= 20f -> Color(0xFFEF4444)
-        item.usagePercentage >= 13f -> Color(0xFFF97316)
-        item.usagePercentage >= 7f -> Color(0xFFEAB308)
-        else -> Color(0xFF10B981)
-    }
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -851,75 +744,69 @@ private fun AppBatteryUsageRow(
             .fillMaxWidth()
             .border(
                 width = 1.dp,
-                color = theme.outline.copy(alpha = 0.45f),
+                color = theme.outline.copy(alpha = 0.35f),
                 shape = RoundedCornerShape(18.dp)
             )
             .clickable { onClick() }
             .testTag("app_usage_row_${item.packageName}")
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    AppIconBox(drawable = item.icon)
+                AppIconBox(drawable = item.icon)
 
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = item.appLabel,
                         style = MaterialTheme.typography.titleMedium,
                         color = theme.textPrimary,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                // Sleek Glowing Percentage Pill Bar on the top-right (matching screenshot-2.jpg)
-                val fillFraction = (item.usagePercentage / 100f).coerceIn(0.28f, 0.85f)
-                Box(
-                    modifier = Modifier
-                        .width(92.dp)
-                        .height(28.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(pillAccent.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(fillFraction)
-                            .align(Alignment.CenterStart)
-                            .clip(RoundedCornerShape(50))
-                            .background(pillAccent)
-                    )
-                    Text(
-                        text = "${String.format(Locale.US, "%.0f%%", item.usagePercentage)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp)
-                    )
+                    if (item.backgroundDrainMah >= 1f) {
+                        Text(
+                            text = "Background: ${String.format(Locale.US, "%.1f mAh", item.backgroundDrainMah)} (${item.formattedBackgroundTime})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary
+                        )
+                    }
                 }
             }
 
-            // Full width unclipped Active | Background | Total mAh row so "Total: XXX mAh" is never cut off
-            Text(
-                text = "Active: ${item.formattedTime} (${item.foregroundDrainMah.roundToInt()} mAh) | Background: ${item.backgroundDrainMah.roundToInt()} mAh (${item.formattedBackgroundTime}) | Total: ${item.estimatedDrainMah.roundToInt()} mAh",
-                style = MaterialTheme.typography.bodySmall,
-                color = theme.textSecondary,
-                modifier = Modifier.padding(start = 54.dp)
-            )
+            Spacer(modifier = Modifier.width(12.dp))
+
+            // Right Side matching Screenshot 3:
+            // Top line: "421.3 mAh · 28.4%" in bright green
+            // Bottom line: "2h 34m" in muted gray
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "%.1f mAh · %.1f%%",
+                        item.estimatedDrainMah,
+                        item.usagePercentage
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = theme.primaryAccent,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = item.formattedTime,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+            }
         }
     }
 }

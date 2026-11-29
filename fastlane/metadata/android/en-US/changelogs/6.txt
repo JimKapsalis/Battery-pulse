@@ -1,0 +1,4 @@
+v1.5 (Build 6):
+- Redesigned Real-Time Monitoring home screen with glowing green circular gauge, Battery Remaining card, 2x2 Health / Temp / Voltage / Technology grid, and Charge Cycles card.
+- Added Current card, Since last charge (Screen On, Screen Off, Used %), 7-day Screen Time vertical bar chart, and Drain Rate & Deep Sleep section.
+- Redesigned App Usage screen with segmented pill bar, Background Deep Sleep & Drain card, and clean green mAh · % rows excluding 0m OEM system daemons.

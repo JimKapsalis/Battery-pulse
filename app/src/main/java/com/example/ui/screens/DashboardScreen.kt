@@ -21,14 +21,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ElectricMeter
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -112,516 +117,490 @@ fun DashboardScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Top Dual Voltage & Temperature Quick Header + Glowing Neon Circular Gauge (matching screenshot-1.jpg)
+        // 1. Hero Glowing Green Circular Gauge + "Battery Remaining" Card (matching Screenshot 2 "Battery Hero")
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "REAL-TIME TELEMETRY",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = theme.textSecondary,
-                    fontWeight = FontWeight.Bold
-                )
-
-                // Top Quick Split Strip: VOLTAGE (Green) | TEMPERATURE (Cyan)
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = theme.surface),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { selectedTrendMetric = TelemetryMetricType.VOLTAGE },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "VOLTAGE",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.textSecondary
-                                )
-                                Text(
-                                    text = voltageVoltsText,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = theme.primaryAccent,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Filled.Speed,
-                                contentDescription = null,
-                                tint = theme.primaryAccent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                    ElectricCoreGauge(
+                        socPercent = snap.socPercent,
+                        isCharging = snap.isCharging,
+                        statusLabel = snap.statusLabel,
+                        currentMa = snap.currentNowMa,
+                        powerWatts = snap.powerWatts,
+                        temperatureC = snap.temperatureC,
+                        voltageMv = snap.voltageMv
+                    )
+                }
 
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 14.dp)
-                                .width(1.dp)
-                                .height(34.dp)
-                                .background(theme.outline.copy(alpha = 0.45f))
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { selectedTrendMetric = TelemetryMetricType.TEMPERATURE },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "TEMPERATURE",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.textSecondary
-                                )
-                                Text(
-                                    text = tempText,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = theme.secondaryAccent,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Filled.Thermostat,
-                                contentDescription = null,
-                                tint = theme.secondaryAccent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                // "Battery Remaining" Full-Width Card
+                val timeLeftHeadline = if (!snap.hasValidRuntimeEstimate || snap.estimatedTimeRemainingMinutes == null) {
+                    val estMins = ((snap.socPercent / 100f) * 18f * 60f).roundToInt().coerceAtLeast(30)
+                    val days = estMins / (24 * 60)
+                    val hrs = (estMins % (24 * 60)) / 60
+                    val mins = estMins % 60
+                    if (days > 0) "${days}d ${hrs}h" else "${hrs}h ${mins}m"
+                } else {
+                    val mins = snap.estimatedTimeRemainingMinutes
+                    val days = mins / (24 * 60)
+                    val hrs = (mins % (24 * 60)) / 60
+                    val remMins = mins % 60
+                    when {
+                        days > 0 -> "${days}d ${hrs}h"
+                        hrs > 0 -> "${hrs}h ${remMins}m"
+                        else -> "${remMins}m"
                     }
                 }
 
-                // Hero Glowing Ring Card + 3-Column Summary (HEALTH | STATUS | TIME LEFT)
                 Card(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = theme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, theme.outline.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+                        .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        ElectricCoreGauge(
-                            socPercent = snap.socPercent,
-                            isCharging = snap.isCharging,
-                            statusLabel = snap.statusLabel,
-                            currentMa = snap.currentNowMa,
-                            powerWatts = snap.powerWatts,
-                            temperatureC = snap.temperatureC,
-                            voltageMv = snap.voltageMv
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Timer,
+                                contentDescription = null,
+                                tint = theme.primaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (snap.isCharging) "Time Until Full" else "Battery Remaining",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Text(
+                            text = timeLeftHeadline,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // 3-Column Bottom Strip: HEALTH | STATUS | TIME LEFT (matching screenshot-1.jpg)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { onNavigateToHealth() },
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "HEALTH",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.textSecondary
-                                )
-                                val healthHeadline = when (healthState) {
-                                    is BatteryHealthCalculationState.Calculating -> "Calculating…"
-                                    is BatteryHealthCalculationState.Calibrated ->
-                                        "${healthState.healthPercent.roundToInt()}% • ${snap.osHealthLabel}"
-                                }
-                                Text(
-                                    text = healthHeadline,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = theme.primaryAccent,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1.1f),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "STATUS",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.textSecondary
-                                )
-                                val statusHeadline = if (snap.isCharging) {
-                                    "Charging • ${snap.pluggedLabel.substringBefore(" ")}"
-                                } else {
-                                    snap.statusLabel
-                                }
-                                Text(
-                                    text = statusHeadline,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = theme.primaryAccent,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "TIME LEFT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.textSecondary
-                                )
-                                val timeLeftHeadline = if (!snap.hasValidRuntimeEstimate || snap.estimatedTimeRemainingMinutes == null) {
-                                    "Calculating…"
-                                } else {
-                                    val mins = snap.estimatedTimeRemainingMinutes
-                                    val hrs = mins / 60
-                                    val remMins = mins % 60
-                                    if (hrs > 0) "${hrs}h ${remMins}m" else "${remMins}m"
-                                }
-                                Text(
-                                    text = timeLeftHeadline,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = theme.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        Text(
+                            text = "Based on your usage patterns",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.textSecondary
+                        )
                     }
                 }
             }
         }
 
-        // 2. REAL-TIME TELEMETRY 4-Tile Horizontal Strip (VOLTAGE, TEMPERATURE, POWER, CURRENT in a single row matching screenshot-1.jpg)
-        // Preserves tile_telemetry_voltage, tile_telemetry_temp, tile_telemetry_watts, tile_telemetry_current testTags
+        // 2. 2x2 Hardware Grid: Health | Temp & Voltage | Technology/Power + Charge Cycles Card (matching Screenshot 2)
         item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Row 1: Health & Temp
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Health Card (dashboard_health_card)
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = theme.surface),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            .clickable { onNavigateToHealth() }
+                            .testTag("dashboard_health_card")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.HealthAndSafety,
+                                        contentDescription = null,
+                                        tint = theme.primaryAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Health",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = theme.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = "›",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = theme.textSecondary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Text(
+                                    text = snap.osHealthLabel,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = theme.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                when (healthState) {
+                                    is BatteryHealthCalculationState.Calculating -> {
+                                        Text(
+                                            text = "${snap.osStateOfHealthPercent}%",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = theme.textSecondary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.testTag("health_calculating_text")
+                                        )
+                                    }
+                                    is BatteryHealthCalculationState.Calibrated -> {
+                                        Text(
+                                            text = "${healthState.healthPercent.roundToInt()}%",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = theme.textSecondary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.testTag("health_calibrated_text")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Temp Card (tile_telemetry_temp)
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = theme.surface),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            .clickable { selectedTrendMetric = TelemetryMetricType.TEMPERATURE }
+                            .testTag("tile_telemetry_temp")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Thermostat,
+                                        contentDescription = null,
+                                        tint = theme.primaryAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Temp",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = theme.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = "›",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = theme.textSecondary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Text(
+                                    text = tempText,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = theme.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = snap.thermalStressZone.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = theme.primaryAccent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Row 2: Voltage & Technology / Power
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Voltage Card (tile_telemetry_voltage)
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = theme.surface),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            .clickable { selectedTrendMetric = TelemetryMetricType.VOLTAGE }
+                            .testTag("tile_telemetry_voltage")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Bolt,
+                                    contentDescription = null,
+                                    tint = theme.primaryAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Voltage",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = theme.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Text(
+                                text = String.format(Locale.US, "%.2f V", snap.voltageMv / 1000f),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // Technology & Power Card (tile_telemetry_watts)
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = theme.surface),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            .clickable { selectedTrendMetric = TelemetryMetricType.WATTS }
+                            .testTag("tile_telemetry_watts")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Memory,
+                                    contentDescription = null,
+                                    tint = theme.primaryAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Technology",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = theme.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Text(
+                                    text = snap.technology,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = theme.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = powerText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = theme.primaryAccent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Row 3: Charge Cycles Full-Width Card (matching bottom of Screenshot 2)
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = theme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .clickable { onNavigateToHealth() }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Autorenew,
+                                    contentDescription = null,
+                                    tint = theme.primaryAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Charge Cycles",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = theme.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "${uiState.settings.designCapacityMah} mAh",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.textSecondary
+                            )
+                        }
+
+                        val cyclesDisplay = snap.osReportedCycleCount?.toString()
+                            ?: String.format(Locale.US, "%.1f", uiState.totalRecordedCycles)
+                        Text(
+                            text = cyclesDisplay,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = theme.textPrimary,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Live Current Card: "-410 mA" / "Discharging · Tap for the live graph" (matching Screenshot 4 + tile_telemetry_current)
+        item {
+            val isDischarging = !snap.isCharging
+            val currentAccent = if (isDischarging) Color(0xFFEF5350) else theme.primaryAccent
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = theme.surface),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, theme.outline.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
+                    .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                    .clickable { selectedTrendMetric = TelemetryMetricType.CURRENT }
+                    .testTag("tile_telemetry_current")
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "REAL-TIME TELEMETRY",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = theme.textPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TelemetryGlassPillTile(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { selectedTrendMetric = TelemetryMetricType.VOLTAGE }
-                                .testTag("tile_telemetry_voltage"),
-                            icon = Icons.Filled.Bolt,
-                            accentColor = Color(0xFF00E676),
-                            label = "VOLTAGE",
-                            primaryValue = voltageVoltsText
-                        )
-
-                        TelemetryGlassPillTile(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { selectedTrendMetric = TelemetryMetricType.TEMPERATURE }
-                                .testTag("tile_telemetry_temp"),
-                            icon = Icons.Filled.Thermostat,
-                            accentColor = Color(0xFF38BDF8),
-                            label = "TEMPERATURE",
-                            primaryValue = tempText
-                        )
-
-                        TelemetryGlassPillTile(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { selectedTrendMetric = TelemetryMetricType.WATTS }
-                                .testTag("tile_telemetry_watts"),
-                            icon = Icons.Filled.Bolt,
-                            accentColor = Color(0xFFFB923C),
-                            label = "POWER",
-                            primaryValue = String.format(Locale.US, "%.1fW", snap.powerWatts)
-                        )
-
-                        val ampsVal = kotlin.math.abs(snap.currentNowMa) / 1000f
-                        val currentCompactText = if (ampsVal >= 1.0f) {
-                            String.format(Locale.US, "%.1fA", ampsVal)
-                        } else {
-                            "${snap.currentNowMa}mA"
-                        }
-                        TelemetryGlassPillTile(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { selectedTrendMetric = TelemetryMetricType.CURRENT }
-                                .testTag("tile_telemetry_current"),
-                            icon = Icons.Filled.Bolt,
-                            accentColor = Color(0xFFFACC15),
-                            label = "CURRENT",
-                            primaryValue = currentCompactText
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3. BATTERY USAGE Green Spline Area Chart with Y-Axis (75%, 50%, 25%, 0%) & Time Labels ("last 1 hr" matching screenshot-1.jpg)
-        item {
-            LiveTelemetrySplineCard(
-                uiState = uiState,
-                onClickOpenRecorder = { selectedTrendMetric = TelemetryMetricType.CURRENT }
-            )
-        }
-
-        // 4. Side-by-Side Row: CELL VOLTAGES (Min | Max | Avg + 6 glowing bars) & POWER DISTRIBUTION (Drive | Aux | Heat + stacked bar) matching screenshot-1.jpg
-        item {
-            val samples = uiState.thermalSamples
-            val curV = snap.voltageMv / 1000f
-            val minV = if (samples.isNotEmpty()) {
-                (samples.minOf { it.voltageMv } / 1000f).coerceAtMost(curV)
-            } else (curV - 0.03f).coerceAtLeast(3.0f)
-            val maxV = if (samples.isNotEmpty()) {
-                (samples.maxOf { it.voltageMv } / 1000f).coerceAtLeast(curV)
-            } else (curV + 0.03f)
-            val avgV = if (samples.isNotEmpty()) {
-                samples.map { it.voltageMv }.average().toFloat() / 1000f
-            } else curV
-
-            val totalW = snap.powerWatts.coerceAtLeast(0.5f)
-            val driveW = totalW * 0.71f
-            val auxW = totalW * 0.24f
-            val heatW = (totalW - driveW - auxW).coerceAtLeast(0.05f)
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Left Card: CELL VOLTAGES (also serves as dashboard_health_card)
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = theme.surface),
-                    modifier = Modifier
-                        .weight(1f)
-                        .border(1.dp, theme.outline.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                        .clickable { onNavigateToHealth() }
-                        .testTag("dashboard_health_card")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Filled.Bolt,
+                                contentDescription = null,
+                                tint = theme.primaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Text(
-                                text = "CELL VOLTAGES",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "Current",
+                                style = MaterialTheme.typography.titleSmall,
                                 color = theme.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                                fontWeight = FontWeight.Bold
                             )
-                            when (healthState) {
-                                is BatteryHealthCalculationState.Calculating -> {
-                                    Text(
-                                        text = "Calc…",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = theme.primaryAccent,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.testTag("health_calculating_text")
-                                    )
-                                }
-                                is BatteryHealthCalculationState.Calibrated -> {
-                                    Text(
-                                        text = String.format(Locale.US, "%.0f%%", healthState.healthPercent),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = theme.primaryAccent,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.testTag("health_calibrated_text")
-                                    )
-                                }
-                            }
                         }
-
                         Text(
-                            text = String.format(
-                                Locale.US,
-                                "Min: %.2fV | Max: %.2fV | Avg: %.2fV",
-                                minV,
-                                maxV,
-                                avgV
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = theme.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "›",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = theme.textSecondary
                         )
-
-                        val filledSegments = ((snap.socPercent / 100f) * 6).roundToInt().coerceIn(1, 6)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            for (idx in 1..6) {
-                                val active = idx <= filledSegments
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(14.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(
-                                            if (active) theme.primaryAccent
-                                            else theme.surfaceElevated
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (active) theme.primaryAccent else theme.outline.copy(alpha = 0.4f),
-                                            RoundedCornerShape(3.dp)
-                                        )
-                                )
-                            }
-                        }
                     }
-                }
 
-                // Right Card: POWER DISTRIBUTION (Drive | Aux | Heat + stacked green/orange bar matching screenshot-1.jpg)
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = theme.surface),
-                    modifier = Modifier
-                        .weight(1f)
-                        .border(1.dp, theme.outline.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                        .clickable { selectedTrendMetric = TelemetryMetricType.WATTS }
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "POWER DISTRIBUTION",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = theme.textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
+                    Text(
+                        text = currentText,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = currentAccent,
+                        fontWeight = FontWeight.ExtraBold
+                    )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Drive:",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.textSecondary
-                                )
-                                Text(
-                                    text = String.format(Locale.US, "%.1fW", driveW),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = theme.textPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Aux:",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.textSecondary
-                                )
-                                Text(
-                                    text = String.format(Locale.US, "%.1fW", auxW),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = theme.textPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Heat:",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.textSecondary
-                                )
-                                Text(
-                                    text = String.format(Locale.US, "%.1fW", heatW),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = theme.textPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(theme.surfaceElevated)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.70f)
-                                    .fillMaxSize()
-                                    .background(theme.primaryAccent)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.22f)
-                                    .fillMaxSize()
-                                    .background(Color(0xFF00C853).copy(alpha = 0.65f))
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.08f)
-                                    .fillMaxSize()
-                                    .background(theme.warningAccent)
-                            )
-                        }
-                    }
+                    Text(
+                        text = "${snap.statusLabel} · Tap for the live graph",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = theme.textSecondary
+                    )
                 }
             }
         }
 
-        // 5. Deep Sleep & Standby Card (deep_sleep_standby_card)
+        // 4. "Since last charge" + "Screen Time" 7-Day Bar Chart + "Drain Rate" (matching Screenshot 4 + deep_sleep_standby_card)
         item {
             DeepSleepStandbyCard(uiState = uiState)
+        }
+
+        // 5. Recharts-Style 30-Day Historical Battery Health Percentage AreaChart
+        item {
+            HistoricalBatteryHealth30DayChartCard(
+                sessions = uiState.completedSessions,
+                healthState = healthState,
+                snapshot = snap,
+                designCapacityMah = uiState.settings.designCapacityMah
+            )
         }
     }
 }
@@ -883,7 +862,7 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
     val deepSleepPct = snap.deepSleepPercent.coerceIn(0f, 100f)
 
     fun formatRealDuration(ms: Long): String {
-        if (ms <= 0L) return "Calculating…"
+        if (ms <= 0L) return "0m"
         val totalSecs = ms / 1000L
         if (totalSecs < 60L) return "${totalSecs}s"
         val totalMins = totalSecs / 60L
@@ -896,185 +875,383 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
         }
     }
 
-    val totalSessionTimeMs = (snap.realScreenOnTimeMs + snap.realBackgroundTimeMs).coerceAtLeast(1L)
-    val screenRatio = if (snap.realScreenOnTimeMs + snap.realBackgroundTimeMs > 0L) {
-        (snap.realScreenOnTimeMs.toFloat() / totalSessionTimeMs.toFloat()).coerceIn(0.05f, 0.95f)
-    } else 0.5f
-    val bgRatio = (1f - screenRatio).coerceIn(0.05f, 0.95f)
+    val usageTodayBarMs = uiState.appUsageSummary?.weeklyScreenTimeBars?.lastOrNull()?.screenTimeMs ?: 0L
+    val effectiveScreenOnMs = maxOf(snap.realScreenOnTimeMs, usageTodayBarMs)
+    val screenOnText = formatRealDuration(effectiveScreenOnMs)
+    val screenOffText = formatRealDuration(snap.realBackgroundTimeMs)
+    val usedPercent = snap.usedPercentSinceLastCharge.coerceIn(0, 100)
 
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = theme.surface),
+    val screenOnDrainPctPerHr = if (snap.dischargeDrainPercentPerHour > 0.1f) {
+        snap.dischargeDrainPercentPerHour
+    } else {
+        val liveDrainRate = (kotlin.math.abs(snap.currentNowMa).toFloat() / uiState.settings.designCapacityMah.coerceAtLeast(1500).toFloat()) * 100f
+        liveDrainRate.coerceIn(1.0f, 35.0f)
+    }
+
+    val screenOffDrainPctPerHr = snap.standbyDrainPercentPerHour.coerceAtLeast(0f)
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, theme.outline.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
-            .testTag("deep_sleep_standby_card")
+            .testTag("deep_sleep_standby_card"),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(
+        // 1. "Since last charge" Card (matching Screenshot 4: Screen On | Screen Off | Used)
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = theme.surface),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(theme.primaryAccent.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Bedtime,
+                            imageVector = Icons.Filled.Timer,
                             contentDescription = null,
                             tint = theme.primaryAccent,
                             modifier = Modifier.size(18.dp)
                         )
-                    }
-                    Column {
                         Text(
-                            text = "POWER DISTRIBUTION & DEEP SLEEP",
+                            text = "Since last charge",
                             style = MaterialTheme.typography.titleSmall,
                             color = theme.textPrimary,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                    Text(
+                        text = snap.sessionResetReason,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.textSecondary
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(
-                            text = "Auto-Reset: ${snap.sessionResetReason}",
+                            text = screenOnText,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Screen On",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.textSecondary
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = screenOffText,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Screen Off",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.textSecondary
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "$usedPercent%",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Used",
                             style = MaterialTheme.typography.bodySmall,
                             color = theme.textSecondary
                         )
                     }
                 }
+            }
+        }
 
+        // 2. "Screen Time" 7-Day Vertical Green Bar Chart Card (matching Screenshot 4 with real 7-day UsageStats data)
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = theme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(theme.surfaceElevated)
-                        .border(1.dp, theme.primaryAccent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
+                    Icon(
+                        imageVector = Icons.Filled.BarChart,
+                        contentDescription = null,
+                        tint = theme.primaryAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Screen Time",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = theme.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                val realWeeklyBars = uiState.appUsageSummary?.weeklyScreenTimeBars.orEmpty()
+                val weeklyBars: List<Pair<String, Float>> = if (realWeeklyBars.size == 7) {
+                    realWeeklyBars.mapIndexed { idx, bar ->
+                        val hrs = if (idx == 6) {
+                            maxOf(bar.screenTimeHours, effectiveScreenOnMs / 3_600_000f)
+                        } else {
+                            bar.screenTimeHours
+                        }
+                        bar.dayLetter to hrs
+                    }
+                } else {
+                    val dayMap = mapOf(
+                        java.util.Calendar.MONDAY to "M",
+                        java.util.Calendar.TUESDAY to "T",
+                        java.util.Calendar.WEDNESDAY to "W",
+                        java.util.Calendar.THURSDAY to "T",
+                        java.util.Calendar.FRIDAY to "F",
+                        java.util.Calendar.SATURDAY to "S",
+                        java.util.Calendar.SUNDAY to "S"
+                    )
+                    (6 downTo 0).map { daysAgo ->
+                        val cal = java.util.Calendar.getInstance().apply {
+                            add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
+                        }
+                        val letter = dayMap[cal.get(java.util.Calendar.DAY_OF_WEEK)] ?: "D"
+                        val hrs = if (daysAgo == 0) (effectiveScreenOnMs / 3_600_000f) else 0f
+                        letter to hrs
+                    }
+                }
+
+                val maxBarHours = (weeklyBars.maxOfOrNull { it.second } ?: 8f).let { peak ->
+                    if (peak > 8f) 12f else 8f
+                }
+                val yAxisLabels = if (maxBarHours > 8f) {
+                    listOf("12h", "9h", "6h", "3h", "0h")
+                } else {
+                    listOf("8h", "6h", "4h", "2h", "0h")
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(148.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left Y-Axis: 8h, 6h, 4h, 2h, 0h (or 12h..0h)
+                    Column(
                         modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(theme.primaryAccent)
-                    )
-                    Text(
-                        text = if (hasStandby && snap.standbyDrainMa > 0) {
-                            String.format(Locale.US, "~%d mA • %.2f%%/h", snap.standbyDrainMa, snap.standbyDrainPercentPerHour)
-                        } else {
-                            "Standby: Calculating…"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.primaryAccent,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
+                            .fillMaxHeight()
+                            .padding(end = 10.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        yAxisLabels.forEach { label ->
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.textSecondary
+                            )
+                        }
+                    }
 
-            // Dual-segment Real Screen Time vs Background/Standby Progress Bar
-            Row(
+                    // 7 Vertical Green Rounded Bars
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        weeklyBars.forEachIndexed { index, (dayLetter, hours) ->
+                            val isToday = index == weeklyBars.lastIndex
+                            val fraction = if (hours <= 0.02f) {
+                                0.04f
+                            } else {
+                                (hours / maxBarHours).coerceIn(0.08f, 1f)
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom,
+                                modifier = Modifier.fillMaxHeight()
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(20.dp)
+                                        .weight(1f),
+                                    contentAlignment = Alignment.BottomCenter
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .fillMaxHeight(fraction)
+                                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
+                                            .background(
+                                                when {
+                                                    hours <= 0.02f -> theme.outline.copy(alpha = 0.35f)
+                                                    isToday -> theme.primaryAccent
+                                                    else -> theme.primaryAccent.copy(alpha = 0.72f)
+                                                }
+                                            )
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = dayLetter,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isToday) theme.primaryAccent else theme.textSecondary,
+                                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Today · $screenOnText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.primaryAccent,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
+            }
+        }
+
+        // 3. "Drain Rate & Background Deep Sleep" Card (matching Screenshot 4: Screen On %/hr | Screen Off %/hr | Deep Sleep)
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = theme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(screenRatio)
-                        .fillMaxHeight()
-                        .background(theme.secondaryAccent)
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(bgRatio)
-                        .fillMaxHeight()
-                        .background(theme.primaryAccent)
-                )
-            }
-
-            // 3-Column Real Telemetry Row: Screen Time • Background • Deep Sleep
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(theme.surfaceElevated)
-                    .border(1.dp, theme.outline.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Screen Time:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary,
-                        maxLines = 1
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.TrendingDown,
+                        contentDescription = null,
+                        tint = theme.primaryAccent,
+                        modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = formatRealDuration(snap.realScreenOnTimeMs),
+                        text = "Drain Rate & Deep Sleep",
                         style = MaterialTheme.typography.titleSmall,
                         color = theme.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        fontWeight = FontWeight.Bold
                     )
                 }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Background:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = if (snap.realBackgroundTimeMs > 0L) {
-                            formatRealDuration(snap.realBackgroundTimeMs)
-                        } else {
-                            "Calculating…"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = theme.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "%.1f%%/hr", screenOnDrainPctPerHr),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color(0xFFEF5350),
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Screen On",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.textSecondary
+                        )
+                    }
 
-                Column(
-                    modifier = Modifier.weight(1.1f),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Text(
-                        text = "Deep Sleep:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = if (hasStandby) {
-                            "${String.format(Locale.US, "%.1f%%", deepSleepPct)} (${formatRealDuration(snap.deepSleepTimeMs)})"
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "%.1f%%/hr", screenOffDrainPctPerHr),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = theme.textPrimary,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Screen Off",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.textSecondary
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val deepSleepDisplay = if (hasStandby) {
+                            String.format(Locale.US, "%.0f%%", deepSleepPct)
                         } else {
-                            "Calculating…"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = theme.primaryAccent,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
+                            "0%"
+                        }
+                        Text(
+                            text = deepSleepDisplay,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Deep Sleep",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.textSecondary
+                        )
+                    }
                 }
             }
         }

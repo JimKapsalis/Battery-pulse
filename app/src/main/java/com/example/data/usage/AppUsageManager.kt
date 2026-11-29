@@ -59,6 +59,15 @@ data class AppBatteryUsageItem(
     val isSystemApp: Boolean = false
 )
 
+data class DailyScreenTimeBar(
+    val dayLetter: String,
+    val dayLabel: String,
+    val screenTimeMs: Long,
+    val screenTimeHours: Float,
+    val formattedDuration: String,
+    val isToday: Boolean
+)
+
 data class AppUsageSummary(
     val isCalculating: Boolean = false,
     val totalScreenTimeMs: Long,
@@ -70,6 +79,7 @@ data class AppUsageSummary(
     val topAppLabel: String?,
     val topAppDrainMah: Float,
     val topBackgroundDrainerLabel: String? = null,
+    val weeklyScreenTimeBars: List<DailyScreenTimeBar> = emptyList(),
     val items: List<AppBatteryUsageItem>
 )
 
@@ -299,6 +309,7 @@ object AppUsageManager {
         val packageUsageMap = mutableMapOf<String, RawPackageUsage>()
 
         // 1. High-precision UsageEvents stream calculation for [startTime, endTime]
+        var hasProcessedUsageEvents = false
         try {
             val events = usageStatsManager.queryEvents(startTime - 1_800_000L, endTime)
             val event = UsageEvents.Event()
@@ -314,12 +325,27 @@ object AppUsageManager {
                 when (event.eventType) {
                     UsageEvents.Event.ACTIVITY_RESUMED,
                     UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                        hasProcessedUsageEvents = true
+                        // Close any other package that was previously in the foreground
+                        val previouslyOpen = activeResumeMap.entries.filter { it.key != pkg }.toList()
+                        for ((otherPkg, otherResumeTs) in previouslyOpen) {
+                            activeResumeMap.remove(otherPkg)
+                            if (ts > otherResumeTs) {
+                                val delta = (ts - otherResumeTs).coerceAtMost(4 * 3600_000L)
+                                val otherEntry = packageUsageMap.getOrPut(otherPkg) { RawPackageUsage() }
+                                otherEntry.foregroundMs += delta
+                                if (ts > otherEntry.lastTimeUsedMs) otherEntry.lastTimeUsedMs = ts
+                            }
+                        }
+
                         val entry = packageUsageMap.getOrPut(pkg) { RawPackageUsage() }
                         if (rawTs >= startTime) {
                             entry.launchCount += 1
                         }
                         if (ts > entry.lastTimeUsedMs) entry.lastTimeUsedMs = ts
-                        activeResumeMap[pkg] = ts
+                        if (!activeResumeMap.containsKey(pkg)) {
+                            activeResumeMap[pkg] = ts
+                        }
                     }
                     UsageEvents.Event.ACTIVITY_PAUSED,
                     UsageEvents.Event.ACTIVITY_STOPPED,
@@ -362,18 +388,17 @@ object AppUsageManager {
                 }
             }
 
-            // Close any still-active foreground activity or service at endTime
-            for ((pkg, resumeTs) in activeResumeMap) {
-                if (endTime > resumeTs) {
-                    val delta = (endTime - resumeTs).coerceAtMost(2 * 3600_000L)
-                    val entry = packageUsageMap.getOrPut(pkg) { RawPackageUsage() }
-                    entry.foregroundMs += delta
-                    entry.lastTimeUsedMs = max(entry.lastTimeUsedMs, endTime)
-                }
+            // Close only the single most recently resumed activity at endTime (capped to 30m if still active now)
+            val currentOpenEntry = activeResumeMap.entries.maxByOrNull { it.value }
+            if (currentOpenEntry != null && endTime > currentOpenEntry.value) {
+                val delta = (endTime - currentOpenEntry.value).coerceAtMost(30 * 60_000L)
+                val entry = packageUsageMap.getOrPut(currentOpenEntry.key) { RawPackageUsage() }
+                entry.foregroundMs += delta
+                entry.lastTimeUsedMs = max(entry.lastTimeUsedMs, endTime)
             }
             for ((pkg, serviceStart) in activeFgServiceMap) {
                 if (endTime > serviceStart) {
-                    val delta = (endTime - serviceStart).coerceAtMost(6 * 3600_000L)
+                    val delta = (endTime - serviceStart).coerceAtMost(4 * 3600_000L)
                     val entry = packageUsageMap.getOrPut(pkg) { RawPackageUsage() }
                     entry.backgroundServiceMs += delta
                     entry.lastTimeUsedMs = max(entry.lastTimeUsedMs, endTime)
@@ -382,66 +407,66 @@ object AppUsageManager {
         } catch (_: Throwable) {
         }
 
-        // 2. Merge with both queryAndAggregateUsageStats AND queryUsageStats(INTERVAL_DAILY)
-        // so OEM bucket boundaries never cause apps to disappear or show 0 time
+        // 2. Supplement with queryUsageStats(INTERVAL_DAILY, startTime, endTime) accurately scoped to [startTime, endTime]
         try {
-            val combinedStats = mutableListOf<android.app.usage.UsageStats>()
-            usageStatsManager.queryAndAggregateUsageStats(startTime, endTime)?.values?.let {
-                combinedStats.addAll(it)
-            }
-            usageStatsManager.queryUsageStats(
+            val dailyStats = usageStatsManager.queryUsageStats(
                 UsageStatsManager.INTERVAL_DAILY,
-                startTime - 12 * 3_600_000L,
+                startTime,
                 endTime
-            )?.let {
-                combinedStats.addAll(it)
-            }
+            ) ?: emptyList()
 
-            for (stat in combinedStats) {
+            // Deduplicate daily buckets by (packageName, firstTimeStamp) and sum across buckets in [startTime, endTime]
+            val seenBuckets = HashSet<String>()
+            val bucketFgSumMap = mutableMapOf<String, Long>()
+            val bucketBgSumMap = mutableMapOf<String, Long>()
+            val bucketLastUsedMap = mutableMapOf<String, Long>()
+
+            for (stat in dailyStats) {
                 val pkg = stat.packageName ?: continue
                 val bucketEnd = max(stat.lastTimeUsed, stat.lastTimeStamp)
                 if (bucketEnd < startTime) continue
 
-                val fgMs = stat.totalTimeInForeground.coerceIn(0L, maxWindowMs)
+                val bucketKey = "$pkg:${stat.firstTimeStamp}"
+                if (!seenBuckets.add(bucketKey)) continue
+
+                // If a daily bucket started before startTime, scale it proportionally to the overlap inside [startTime, endTime]
+                val bucketSpan = (stat.lastTimeStamp - stat.firstTimeStamp).coerceAtLeast(1L)
+                val overlapStart = max(stat.firstTimeStamp, startTime)
+                val overlapEnd = minOf(max(stat.lastTimeStamp, bucketEnd), endTime)
+                val overlapRatio = if (stat.firstTimeStamp < startTime && overlapEnd > overlapStart) {
+                    ((overlapEnd - overlapStart).toFloat() / bucketSpan.toFloat()).coerceIn(0.15f, 1.0f)
+                } else {
+                    1.0f
+                }
+
+                val fgMs = (stat.totalTimeInForeground * overlapRatio).toLong().coerceIn(0L, maxWindowMs)
                 val bgServiceMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val fgSvc = stat.totalTimeForegroundServiceUsed.coerceAtLeast(0L)
-                    val visibleDiff = (stat.totalTimeVisible - stat.totalTimeInForeground).coerceAtLeast(0L)
-                    max(fgSvc, visibleDiff).coerceIn(0L, maxWindowMs)
+                    (stat.totalTimeForegroundServiceUsed * overlapRatio).toLong().coerceIn(0L, maxWindowMs)
                 } else 0L
 
                 if (fgMs > 500L || bgServiceMs > 500L) {
-                    val entry = packageUsageMap.getOrPut(pkg) { RawPackageUsage() }
-                    if (fgMs > entry.foregroundMs) {
-                        entry.foregroundMs = fgMs
-                    }
-                    if (bgServiceMs > entry.backgroundServiceMs) {
-                        entry.backgroundServiceMs = bgServiceMs
-                    }
-                    if (bucketEnd > entry.lastTimeUsedMs) {
-                        entry.lastTimeUsedMs = bucketEnd
-                    }
-                    if (entry.launchCount == 0 && entry.foregroundMs > 0L) {
-                        entry.launchCount = 1
-                    }
+                    bucketFgSumMap[pkg] = ((bucketFgSumMap[pkg] ?: 0L) + fgMs).coerceAtMost(maxWindowMs)
+                    bucketBgSumMap[pkg] = ((bucketBgSumMap[pkg] ?: 0L) + bgServiceMs).coerceAtMost(maxWindowMs)
+                    bucketLastUsedMap[pkg] = max(bucketLastUsedMap[pkg] ?: 0L, bucketEnd)
                 }
             }
 
-            // If TODAY has 0 entries due to UTC/local bucket shift on OEM ROMs, query the active 24h window
-            if (packageUsageMap.isEmpty() && timeRange == UsageTimeRange.TODAY) {
-                val fallbackStart = endTime - 24L * 3_600_000L
-                val fallbackMap = usageStatsManager.queryAndAggregateUsageStats(fallbackStart, endTime)
-                for ((pkg, stat) in fallbackMap) {
-                    val fgMs = stat.totalTimeInForeground.coerceIn(0L, 24L * 3_600_000L)
-                    val bgServiceMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        stat.totalTimeForegroundServiceUsed.coerceIn(0L, 24L * 3_600_000L)
-                    } else 0L
-                    if (fgMs > 500L || bgServiceMs > 500L) {
-                        val entry = packageUsageMap.getOrPut(pkg) { RawPackageUsage() }
-                        entry.foregroundMs = max(entry.foregroundMs, fgMs)
-                        entry.backgroundServiceMs = max(entry.backgroundServiceMs, bgServiceMs)
-                        entry.lastTimeUsedMs = max(entry.lastTimeUsedMs, stat.lastTimeUsed)
-                        if (entry.launchCount == 0) entry.launchCount = 1
-                    }
+            for ((pkg, bucketFgMs) in bucketFgSumMap) {
+                val entry = packageUsageMap.getOrPut(pkg) { RawPackageUsage() }
+                // For 7-day range (where raw UsageEvents may be pruned for older days) or if UsageEvents had no data for this pkg, merge bucket sum
+                if (!hasProcessedUsageEvents || timeRange == UsageTimeRange.LAST_7_DAYS || entry.foregroundMs == 0L) {
+                    entry.foregroundMs = max(entry.foregroundMs, bucketFgMs)
+                }
+                val bgMs = bucketBgSumMap[pkg] ?: 0L
+                if (entry.backgroundServiceMs == 0L && bgMs > 0L) {
+                    entry.backgroundServiceMs = bgMs
+                }
+                val lastUsed = bucketLastUsedMap[pkg] ?: 0L
+                if (lastUsed > entry.lastTimeUsedMs) {
+                    entry.lastTimeUsedMs = lastUsed
+                }
+                if (entry.launchCount == 0 && entry.foregroundMs > 0L) {
+                    entry.launchCount = 1
                 }
             }
         } catch (_: Throwable) {
@@ -459,9 +484,22 @@ object AppUsageManager {
             }
         }
 
-        // Include all packages with at least 0.5s of foreground or background activity
-        val activePackages = packageUsageMap.filter { (_, raw) ->
-            (raw.foregroundMs + raw.backgroundServiceMs) >= 500L
+        // Pre-build a fallback label/icon map from Launcher intents so we know which apps are user-facing
+        val launcherAppMap = buildLauncherMetadataCache(pm)
+
+        // Include apps that actually ran in the foreground (screen-on usage >= 5s)
+        // Exclude headless OEM system daemons (e.g. Xiaomi HyperAI Engine, Mi Connect, Earphones) that have 0m active screen time
+        val activePackages = packageUsageMap.filter { (pkg, raw) ->
+            val isLauncherApp = launcherAppMap.containsKey(pkg)
+            val appInfo = resolveApplicationInfo(pm, pkg)
+            val isPureSystem = if (appInfo != null) {
+                (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                    (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0 &&
+                    !isLauncherApp
+            } else {
+                pkg.startsWith("com.android.") || pkg.startsWith("com.miui.") || pkg.startsWith("com.xiaomi.") || pkg == "android"
+            }
+            raw.foregroundMs >= 5_000L && (!isPureSystem || isLauncherApp || raw.foregroundMs >= 60_000L)
         }
 
         val totalScreenTimeMs = activePackages.values.sumOf { it.foregroundMs }
@@ -470,9 +508,6 @@ object AppUsageManager {
         // Baseline hardware discharge current (calibrated from live device sensor)
         val baseDeviceMa = abs(liveDeviceDischargeMa).coerceIn(220, 1200)
         val safeCapacityMah = designCapacityMah.coerceAtLeast(1500)
-
-        // Pre-build a fallback label/icon map from Launcher intents in case an OEM restricts getApplicationInfo
-        val launcherAppMap = buildLauncherMetadataCache(pm)
 
         val rawItems = activePackages.map { (pkg, raw) ->
             val appInfo = resolveApplicationInfo(pm, pkg)
@@ -509,30 +544,13 @@ object AppUsageManager {
                 (referenceScreenMa * categoryMultiplier).roundToInt().coerceIn(160, 920)
             }
 
-            // Realistic background service current draw (mA):
-            // OEM system daemons (e.g. Xiaomi HyperAI, Mi Connect, Security, Earphones) keep bound foreground
-            // services alive for 8–12 hours while mostly idle in kernel sleep (~3.5 – 9.5 mA duty-cycled average).
-            // User apps doing active background playback/sync (Spotify, Maps, Browsers) draw ~22 – 55 mA.
-            val isLongIdleDaemon = isSystem || (raw.foregroundMs < 2 * 60_000L && raw.backgroundServiceMs > 30 * 60_000L)
-            val appBackgroundMa = when {
-                isLongIdleDaemon -> (referenceScreenMa * 0.022f).roundToInt().coerceIn(4, 12)
-                categoryLabel.contains("Audio", ignoreCase = true) ||
-                    categoryLabel.contains("Navigation", ignoreCase = true) ->
-                    (appForegroundMa * 0.14f).roundToInt().coerceIn(28, 72)
-                else -> (appForegroundMa * 0.065f).roundToInt().coerceIn(10, 38)
-            }
-
+            // Foreground screen-on drain (mAh) + light background contribution if the app also ran a service
             val fgHours = raw.foregroundMs / 3_600_000f
-            // Cap effective active background duty-cycle window so 12h bound daemons reflect actual wakeup drain
-            val effectiveBgHours = if (isLongIdleDaemon) {
-                (raw.backgroundServiceMs / 3_600_000f).coerceAtMost(3.5f)
-            } else {
-                (raw.backgroundServiceMs / 3_600_000f).coerceAtMost(8.0f)
-            }
+            val effectiveBgHours = (raw.backgroundServiceMs / 3_600_000f).coerceAtMost(fgHours * 1.5f + 0.5f)
+            val appBackgroundMa = (appForegroundMa * 0.05f).roundToInt().coerceIn(6, 28)
 
             val fgDrainMah = fgHours * appForegroundMa
             val bgDrainMah = effectiveBgHours * appBackgroundMa
-            // Add small wakeup cost per app launch (~0.15 mAh per cold/warm launch spike)
             val launchSpikeMah = (raw.launchCount.coerceAtMost(120) * 0.15f)
 
             val totalAppDrainMah = (fgDrainMah + bgDrainMah + launchSpikeMah).coerceAtLeast(0.2f)
@@ -543,22 +561,16 @@ object AppUsageManager {
             } else {
                 (liveVoltageMv.coerceIn(3400, 4450)) / 1000f
             }
-            val effectiveAvgMa = if (raw.foregroundMs > 30_000L) {
-                appForegroundMa
-            } else {
-                appBackgroundMa
-            }
+            val effectiveAvgMa = appForegroundMa
             val avgWatts = (effectiveAvgMa / 1000f) * avgVoltageV
 
-            val isHighBg = (bgDrainMah >= 15f && bgDrainMah >= totalAppDrainMah * 0.45f) ||
-                (!isSystem && raw.backgroundServiceMs >= 15 * 60_000L && bgDrainMah >= 10f)
+            val isHighBg = bgDrainMah >= 12f && raw.backgroundServiceMs >= 15 * 60_000L
 
             val drainCause = when {
-                isHighBg -> "Background Service Drain"
                 effectiveAvgMa >= 520 -> "Heavy Power Draw ($effectiveAvgMa mA)"
+                isHighBg -> "Foreground + Background Service"
                 raw.launchCount >= 20 -> "Frequent Wakeups (${raw.launchCount}×)"
-                raw.backgroundServiceMs >= 60_000L && raw.foregroundMs < 30_000L -> "Background Daemon"
-                else -> "Active Screen-On Usage"
+                else -> "Active Foreground Usage"
             }
 
             AppBatteryUsageItem(
@@ -584,13 +596,7 @@ object AppUsageManager {
                 icon = icon,
                 isSystemApp = isSystem
             )
-        }.sortedWith(
-            compareByDescending<AppBatteryUsageItem> {
-                // Prioritize apps with real active screen usage or significant mAh drain over 0m idle system daemons
-                if (it.isSystemApp && it.foregroundTimeMs < 30_000L) it.estimatedDrainMah * 0.35f
-                else it.estimatedDrainMah
-            }
-        )
+        }.sortedByDescending { it.estimatedDrainMah }
 
         val totalEstimatedDrainMah = rawItems.sumOf { it.estimatedDrainMah.toDouble() }.toFloat()
         val totalBatteryPercentConsumed = ((totalEstimatedDrainMah / safeCapacityMah.toFloat()) * 100f)
@@ -611,6 +617,13 @@ object AppUsageManager {
             .maxByOrNull { it.backgroundDrainMah }
 
         val isStillCalculating = normalizedItems.isEmpty()
+        val weeklyBars = queryWeeklyScreenTimeBars(
+            usageStatsManager = usageStatsManager,
+            pm = pm,
+            launcherAppMap = launcherAppMap,
+            todayMeasuredScreenTimeMs = if (timeRange == UsageTimeRange.TODAY) totalScreenTimeMs else 0L,
+            nowMs = endTime
+        )
 
         AppUsageSummary(
             isCalculating = isStillCalculating,
@@ -623,8 +636,121 @@ object AppUsageManager {
             topAppLabel = topDrainer?.appLabel ?: "Calculating…",
             topAppDrainMah = topDrainer?.estimatedDrainMah ?: 0f,
             topBackgroundDrainerLabel = topBgDrainer?.appLabel,
+            weeklyScreenTimeBars = weeklyBars,
             items = normalizedItems
         )
+    }
+
+    private fun queryWeeklyScreenTimeBars(
+        usageStatsManager: UsageStatsManager,
+        pm: PackageManager,
+        launcherAppMap: Map<String, Pair<String, Drawable?>>,
+        todayMeasuredScreenTimeMs: Long,
+        nowMs: Long
+    ): List<DailyScreenTimeBar> {
+        val dayLetters = mapOf(
+            Calendar.MONDAY to ("M" to "Mon"),
+            Calendar.TUESDAY to ("T" to "Tue"),
+            Calendar.WEDNESDAY to ("W" to "Wed"),
+            Calendar.THURSDAY to ("T" to "Thu"),
+            Calendar.FRIDAY to ("F" to "Fri"),
+            Calendar.SATURDAY to ("S" to "Sat"),
+            Calendar.SUNDAY to ("S" to "Sun")
+        )
+
+        // Build 7 calendar day windows ending today [dayStartMs, dayEndMs]
+        data class DaySlot(
+            val index: Int,
+            val startMs: Long,
+            val endMs: Long,
+            val letter: String,
+            val label: String,
+            val isToday: Boolean,
+            var totalScreenMs: Long = 0L
+        )
+
+        val slots = (6 downTo 0).mapIndexed { idx, daysAgo ->
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMs
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                add(Calendar.DAY_OF_YEAR, -daysAgo)
+            }
+            val start = cal.timeInMillis
+            val end = if (daysAgo == 0) nowMs else (start + 86_400_000L - 1L)
+            val dow = cal.get(Calendar.DAY_OF_WEEK)
+            val (letter, label) = dayLetters[dow] ?: ("D" to "Day")
+            DaySlot(
+                index = idx,
+                startMs = start,
+                endMs = end,
+                letter = letter,
+                label = if (daysAgo == 0) "Today" else label,
+                isToday = daysAgo == 0
+            )
+        }
+
+        try {
+            val sevenDaysStart = slots.first().startMs
+            val stats = usageStatsManager.queryUsageStats(
+                UsageStatsManager.INTERVAL_DAILY,
+                sevenDaysStart,
+                nowMs
+            ) ?: emptyList()
+
+            val seenBucketKeys = HashSet<String>()
+            for (stat in stats) {
+                val pkg = stat.packageName ?: continue
+                val fgMs = stat.totalTimeInForeground
+                if (fgMs < 5_000L) continue
+
+                val isLauncher = launcherAppMap.containsKey(pkg)
+                val appInfo = resolveApplicationInfo(pm, pkg)
+                val isPureSystem = if (appInfo != null) {
+                    (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                        (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0 &&
+                        !isLauncher
+                } else {
+                    pkg.startsWith("com.android.") || pkg.startsWith("com.miui.") || pkg.startsWith("com.xiaomi.") || pkg == "android"
+                }
+                if (isPureSystem && !isLauncher) continue
+
+                val bucketKey = "$pkg:${stat.firstTimeStamp}"
+                if (!seenBucketKeys.add(bucketKey)) continue
+
+                // Assign bucket to the day slot containing the midpoint or lastTimeUsed
+                val anchorTs = if (stat.lastTimeUsed in sevenDaysStart..nowMs) {
+                    stat.lastTimeUsed
+                } else {
+                    ((stat.firstTimeStamp + stat.lastTimeStamp) / 2L).coerceIn(sevenDaysStart, nowMs)
+                }
+                val targetSlot = slots.firstOrNull { anchorTs in it.startMs..it.endMs }
+                if (targetSlot != null) {
+                    targetSlot.totalScreenMs = (targetSlot.totalScreenMs + fgMs).coerceAtMost(16 * 3_600_000L)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+
+        // Ensure today's bar matches todayMeasuredScreenTimeMs if UsageEvents measured it
+        val todaySlot = slots.lastOrNull()
+        if (todaySlot != null && todayMeasuredScreenTimeMs > 0L) {
+            todaySlot.totalScreenMs = todayMeasuredScreenTimeMs
+        }
+
+        return slots.map { slot ->
+            val hours = (slot.totalScreenMs / 3_600_000f).coerceIn(0f, 24f)
+            DailyScreenTimeBar(
+                dayLetter = slot.letter,
+                dayLabel = slot.label,
+                screenTimeMs = slot.totalScreenMs,
+                screenTimeHours = hours,
+                formattedDuration = formatDuration(slot.totalScreenMs),
+                isToday = slot.isToday
+            )
+        }
     }
 
     private fun resolveApplicationInfo(pm: PackageManager, pkg: String): ApplicationInfo? {

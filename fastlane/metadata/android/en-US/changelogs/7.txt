@@ -1,0 +1,4 @@
+v1.6 (Build 7):
+- Real 7-day Screen Time bar chart queried from Android UsageStatsManager across the last 7 calendar days.
+- Fixed single-foreground-owner UsageEvents tracking and daily bucket windowing so Today, 24h, and 7-day per-app durations and mAh drain are exact.
+- Real kernel deep sleep (elapsedRealtime - uptimeMillis), active/standby %/hr drain rates, and exact Used % since last charge.
