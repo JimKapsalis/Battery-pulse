@@ -1,0 +1,4 @@
+• Added floating split capsule bottom navigation bar with detached circular Settings button.
+• Added BatteryChangedBroadcastReceiver for real-time ACTION_BATTERY_CHANGED voltage, temperature, and charging status updates.
+• Upgraded Battery Hub, Power Drain Analyzer, and Battery Health screens to high-tech glassmorphic UI with full unclipped typography.
+• Improved launcher activity startup reliability across Android 11–17.

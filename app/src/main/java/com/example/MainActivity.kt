@@ -117,6 +117,20 @@ open class MainActivity : ComponentActivity() {
             val viewModel: BatteryGuruViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val activeTheme = AppVisualTheme.fromId(uiState.settings.selectedThemeId)
+            val context = LocalContext.current
+
+            // Register BatteryChangedBroadcastReceiver while MainActivity is active to receive
+            // real-time ACTION_BATTERY_CHANGED intents (voltage, temperature, charging status, level)
+            androidx.compose.runtime.DisposableEffect(context) {
+                val receiver = com.example.data.telemetry.BatteryChangedBroadcastReceiver.register(
+                    context = context
+                ) { intent, _ ->
+                    viewModel.onBatteryBroadcastReceived(intent)
+                }
+                onDispose {
+                    com.example.data.telemetry.BatteryChangedBroadcastReceiver.unregister(context, receiver)
+                }
+            }
 
             MyApplicationTheme(visualTheme = activeTheme) {
                 BatteryGuruApp(viewModel = viewModel, uiState = uiState)
@@ -270,42 +284,10 @@ fun BatteryGuruApp(
             },
             bottomBar = {
                 if (!isExpandedScreen) {
-                    NavigationBar(
-                        containerColor = theme.surface,
-                        tonalElevation = 0.dp,
-                        modifier = Modifier.border(
-                            width = 1.dp,
-                            color = theme.outline.copy(alpha = 0.6f)
-                        )
-                    ) {
-                        BatteryGuruDestination.entries.forEach { dest ->
-                            val selected = currentTab == dest
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { currentTabOrdinal = dest.ordinal },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(dest.labelRes),
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = Color(0xFF001F0E),
-                                    selectedTextColor = theme.primaryAccent,
-                                    indicatorColor = theme.primaryAccent,
-                                    unselectedIconColor = theme.textSecondary,
-                                    unselectedTextColor = theme.textSecondary
-                                ),
-                                modifier = Modifier.testTag("nav_tab_${dest.routeId}")
-                            )
-                        }
-                    }
+                    FloatingCapsuleBottomBar(
+                        currentTab = currentTab,
+                        onSelectTab = { dest -> currentTabOrdinal = dest.ordinal }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -476,3 +458,106 @@ private fun BatteryGuruTopBar(
         }
     }
 }
+
+@Composable
+private fun FloatingCapsuleBottomBar(
+    currentTab: BatteryGuruDestination,
+    onSelectTab: (BatteryGuruDestination) -> Unit
+) {
+    val theme = LocalAppVisualTheme.current
+    val primaryTabs = listOf(
+        BatteryGuruDestination.DASHBOARD,
+        BatteryGuruDestination.APP_USAGE,
+        BatteryGuruDestination.HEALTH
+    )
+    val settingsTab = BatteryGuruDestination.SETTINGS
+    val isSettingsSelected = currentTab == settingsTab
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(theme.background)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Left Floating Capsule Pill (Dashboard, App Usage, Health)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(CircleShape)
+                .background(theme.primaryAccent.copy(alpha = 0.16f))
+                .border(1.dp, theme.primaryAccent.copy(alpha = 0.35f), CircleShape)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            primaryTabs.forEach { dest ->
+                val selected = currentTab == dest
+                val label = stringResource(dest.labelRes)
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) theme.primaryAccent else Color.Transparent
+                        )
+                        .clickable { onSelectTab(dest) }
+                        .padding(
+                            horizontal = if (selected) 16.dp else 14.dp,
+                            vertical = 10.dp
+                        )
+                        .testTag("nav_tab_${dest.routeId}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                            contentDescription = label,
+                            tint = if (selected) Color(0xFF001F0E) else theme.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        if (selected) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFF001F0E),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right Detached Circular Settings Button (matching screenshot)
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isSettingsSelected) theme.secondaryAccent
+                    else theme.secondaryAccent.copy(alpha = 0.20f)
+                )
+                .border(
+                    1.dp,
+                    theme.secondaryAccent.copy(alpha = 0.45f),
+                    CircleShape
+                )
+                .clickable { onSelectTab(settingsTab) }
+                .testTag("nav_tab_${settingsTab.routeId}"),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isSettingsSelected) settingsTab.selectedIcon else settingsTab.unselectedIcon,
+                contentDescription = stringResource(settingsTab.labelRes),
+                tint = if (isSettingsSelected) Color(0xFF001F24) else theme.secondaryAccent,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+

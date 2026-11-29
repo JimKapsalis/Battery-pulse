@@ -138,6 +138,10 @@ class BatteryGuruViewModel(application: Application) : AndroidViewModel(applicat
         loadAppUsage(_selectedUsageRange.value)
     }
 
+    fun onBatteryBroadcastReceived(intent: android.content.Intent) {
+        repository.refreshLiveTelemetry(overrideIntent = intent, isScreenInteractive = true)
+    }
+
     fun selectBenchMode(mode: TelemetryBenchMode) {
         repository.setBenchMode(mode)
     }

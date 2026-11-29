@@ -49,6 +49,7 @@ class BatteryMonitorService : Service() {
             try {
                 when (intent?.action) {
                     Intent.ACTION_BATTERY_CHANGED -> {
+                        com.example.data.telemetry.BatteryChangedBroadcastReceiver.parseIntent(intent)
                         val snapshot = repository.refreshLiveTelemetry(
                             overrideIntent = intent,
                             isScreenInteractive = isScreenInteractive

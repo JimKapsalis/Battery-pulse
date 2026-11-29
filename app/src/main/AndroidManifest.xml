@@ -37,9 +37,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
 
-        <!-- Primary Launcher Activity resolving `am start -n <applicationId>/.MainActivity` directly -->
+        <!-- Primary Launcher Activity -->
         <activity
-            android:name="com.aistudio.batteryguru.vltpwx.MainActivity"
+            android:name="com.example.MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication">
@@ -49,17 +49,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Secondary alias for `am start -n <applicationId>/com.example.MainActivity` -->
+        <!-- Compatibility alias for explicit component invocations targeting applicationId package -->
         <activity-alias
-            android:name="com.example.MainActivity"
+            android:name="com.aistudio.batteryguru.vltpwx.MainActivity"
             android:exported="true"
             android:label="@string/app_name"
-            android:targetActivity="com.aistudio.batteryguru.vltpwx.MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
+            android:targetActivity="com.example.MainActivity" />
 
         <service
             android:name="com.example.service.BatteryMonitorService"

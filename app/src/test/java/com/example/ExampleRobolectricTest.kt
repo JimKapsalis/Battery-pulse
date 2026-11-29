@@ -2,11 +2,13 @@ package com.example
 
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.repository.BatteryRepository
 import com.example.service.BatteryMonitorService
@@ -67,10 +69,14 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("tile_telemetry_watts").performScrollTo().assertIsDisplayed()
 
         // Verify compact Battery Health Statistics Bar under telemetry
-        composeTestRule.onNodeWithTag("dashboard_health_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_lazy_column")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("dashboard_health_card"))
+        composeTestRule.onNodeWithTag("dashboard_health_card").assertIsDisplayed()
 
         // Verify Deep Sleep & Standby section
-        composeTestRule.onNodeWithTag("deep_sleep_standby_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_lazy_column")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("deep_sleep_standby_card"))
+        composeTestRule.onNodeWithTag("deep_sleep_standby_card").assertIsDisplayed()
         println("TEST_2_DASHBOARD_WATTS_HEALTH_BAR_DEEP_SLEEP_PASSED")
     }
 
@@ -161,8 +167,23 @@ class ExampleRobolectricTest {
 
     @Test
     fun testApplicationIdMainActivity() {
-        val controller = Robolectric.buildActivity(com.aistudio.batteryguru.vltpwx.MainActivity::class.java)
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
         controller.create().start().resume()
+
+        // Verify BatteryChangedBroadcastReceiver parses ACTION_BATTERY_CHANGED intent accurately
+        val batteryIntent = Intent(Intent.ACTION_BATTERY_CHANGED).apply {
+            putExtra(android.os.BatteryManager.EXTRA_LEVEL, 82)
+            putExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+            putExtra(android.os.BatteryManager.EXTRA_VOLTAGE, 4180)
+            putExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 315)
+            putExtra(android.os.BatteryManager.EXTRA_STATUS, android.os.BatteryManager.BATTERY_STATUS_CHARGING)
+            putExtra(android.os.BatteryManager.EXTRA_PLUGGED, android.os.BatteryManager.BATTERY_PLUGGED_AC)
+        }
+        val telemetry = com.example.data.telemetry.BatteryChangedBroadcastReceiver.parseIntent(batteryIntent)
+        assertTrue(telemetry.levelPercent == 82)
+        assertTrue(telemetry.voltageMv == 4180)
+        assertTrue(telemetry.temperatureC == 31.5f)
+        assertTrue(telemetry.isCharging)
         println("TEST_6_APPLICATION_ID_MAIN_ACTIVITY_RESUMED_SUCCESSFULLY")
     }
 }

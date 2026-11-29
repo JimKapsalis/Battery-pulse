@@ -73,7 +73,7 @@ class BatteryPulseWidget : GlanceAppWidget() {
                         .background(ColorProvider(bgDark))
                         .cornerRadius(22.dp)
                         .padding(12.dp)
-                        .clickable(actionStartActivity<com.aistudio.batteryguru.vltpwx.MainActivity>())
+                        .clickable(actionStartActivity<com.example.MainActivity>())
                 ) {
                     Column(
                         modifier = GlanceModifier.fillMaxSize(),
