@@ -501,25 +501,41 @@ object AppUsageManager {
             val liveAcc = liveAppTelemetry[pkg]
             val hasLiveSamples = liveAcc != null && liveAcc.sampleCount >= 2
 
-            // Active foreground current draw (mA) for this app
+            // Active foreground current draw (mA) for this app (calibrated around typical 280–650 mA screen-on draw)
+            val referenceScreenMa = baseDeviceMa.coerceIn(240, 520)
             val appForegroundMa = if (hasLiveSamples && liveAcc != null) {
-                (liveAcc.sumCurrentMa / liveAcc.sampleCount).toInt().coerceIn(140, 2800)
+                (liveAcc.sumCurrentMa / liveAcc.sampleCount).toInt().coerceIn(140, 1400)
             } else {
-                (baseDeviceMa * categoryMultiplier).roundToInt().coerceIn(160, 1850)
+                (referenceScreenMa * categoryMultiplier).roundToInt().coerceIn(160, 920)
             }
 
-            // Background service current draw (mA) - CPU/network wake without screen backlight
-            val appBackgroundMa = (appForegroundMa * 0.38f).roundToInt().coerceIn(95, 420)
+            // Realistic background service current draw (mA):
+            // OEM system daemons (e.g. Xiaomi HyperAI, Mi Connect, Security, Earphones) keep bound foreground
+            // services alive for 8–12 hours while mostly idle in kernel sleep (~3.5 – 9.5 mA duty-cycled average).
+            // User apps doing active background playback/sync (Spotify, Maps, Browsers) draw ~22 – 55 mA.
+            val isLongIdleDaemon = isSystem || (raw.foregroundMs < 2 * 60_000L && raw.backgroundServiceMs > 30 * 60_000L)
+            val appBackgroundMa = when {
+                isLongIdleDaemon -> (referenceScreenMa * 0.022f).roundToInt().coerceIn(4, 12)
+                categoryLabel.contains("Audio", ignoreCase = true) ||
+                    categoryLabel.contains("Navigation", ignoreCase = true) ->
+                    (appForegroundMa * 0.14f).roundToInt().coerceIn(28, 72)
+                else -> (appForegroundMa * 0.065f).roundToInt().coerceIn(10, 38)
+            }
 
             val fgHours = raw.foregroundMs / 3_600_000f
-            val bgHours = raw.backgroundServiceMs / 3_600_000f
+            // Cap effective active background duty-cycle window so 12h bound daemons reflect actual wakeup drain
+            val effectiveBgHours = if (isLongIdleDaemon) {
+                (raw.backgroundServiceMs / 3_600_000f).coerceAtMost(3.5f)
+            } else {
+                (raw.backgroundServiceMs / 3_600_000f).coerceAtMost(8.0f)
+            }
 
             val fgDrainMah = fgHours * appForegroundMa
-            val bgDrainMah = bgHours * appBackgroundMa
-            // Add small wakeup cost per app launch (~0.18 mAh per cold/warm launch spike)
-            val launchSpikeMah = (raw.launchCount.coerceAtMost(120) * 0.18f)
+            val bgDrainMah = effectiveBgHours * appBackgroundMa
+            // Add small wakeup cost per app launch (~0.15 mAh per cold/warm launch spike)
+            val launchSpikeMah = (raw.launchCount.coerceAtMost(120) * 0.15f)
 
-            val totalAppDrainMah = (fgDrainMah + bgDrainMah + launchSpikeMah).coerceAtLeast(0.1f)
+            val totalAppDrainMah = (fgDrainMah + bgDrainMah + launchSpikeMah).coerceAtLeast(0.2f)
             val batteryPctUsed = ((totalAppDrainMah / safeCapacityMah.toFloat()) * 100f).coerceIn(0.01f, 100f)
 
             val avgVoltageV = if (hasLiveSamples && liveAcc != null) {
@@ -527,22 +543,21 @@ object AppUsageManager {
             } else {
                 (liveVoltageMv.coerceIn(3400, 4450)) / 1000f
             }
-            val effectiveAvgMa = if (raw.foregroundMs + raw.backgroundServiceMs > 0L) {
-                val totalHours = (raw.foregroundMs + raw.backgroundServiceMs) / 3_600_000f
-                (totalAppDrainMah / totalHours).roundToInt().coerceIn(110, 2800)
-            } else {
+            val effectiveAvgMa = if (raw.foregroundMs > 30_000L) {
                 appForegroundMa
+            } else {
+                appBackgroundMa
             }
             val avgWatts = (effectiveAvgMa / 1000f) * avgVoltageV
 
-            val isHighBg = (bgDrainMah >= totalAppDrainMah * 0.35f && raw.backgroundServiceMs >= 3 * 60_000L) ||
-                (raw.backgroundServiceMs > raw.foregroundMs && raw.backgroundServiceMs >= 5 * 60_000L)
+            val isHighBg = (bgDrainMah >= 15f && bgDrainMah >= totalAppDrainMah * 0.45f) ||
+                (!isSystem && raw.backgroundServiceMs >= 15 * 60_000L && bgDrainMah >= 10f)
 
             val drainCause = when {
-                isHighBg -> "High Background Service Drain"
-                effectiveAvgMa >= 560 -> "Heavy Power Draw ($effectiveAvgMa mA)"
-                raw.launchCount >= 20 -> "Frequent Wakeups (${raw.launchCount}× launches)"
-                raw.backgroundServiceMs >= 60_000L && raw.foregroundMs < 60_000L -> "Background Execution"
+                isHighBg -> "Background Service Drain"
+                effectiveAvgMa >= 520 -> "Heavy Power Draw ($effectiveAvgMa mA)"
+                raw.launchCount >= 20 -> "Frequent Wakeups (${raw.launchCount}×)"
+                raw.backgroundServiceMs >= 60_000L && raw.foregroundMs < 30_000L -> "Background Daemon"
                 else -> "Active Screen-On Usage"
             }
 
@@ -569,7 +584,13 @@ object AppUsageManager {
                 icon = icon,
                 isSystemApp = isSystem
             )
-        }.sortedByDescending { it.estimatedDrainMah }
+        }.sortedWith(
+            compareByDescending<AppBatteryUsageItem> {
+                // Prioritize apps with real active screen usage or significant mAh drain over 0m idle system daemons
+                if (it.isSystemApp && it.foregroundTimeMs < 30_000L) it.estimatedDrainMah * 0.35f
+                else it.estimatedDrainMah
+            }
+        )
 
         val totalEstimatedDrainMah = rawItems.sumOf { it.estimatedDrainMah.toDouble() }.toFloat()
         val totalBatteryPercentConsumed = ((totalEstimatedDrainMah / safeCapacityMah.toFloat()) * 100f)

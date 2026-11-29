@@ -1,0 +1,3 @@
+• Fixed OEM background daemon drain calculation (Xiaomi HyperAI, Mi Connect, Security) to use duty-cycled standby current and rank active apps accurately.
+• Added dedicated Background Deep Sleep & Drain telemetry card in App Usage Analyzer.
+• Fixed app title and Total mAh text truncation and calibrated percentage pill colors.

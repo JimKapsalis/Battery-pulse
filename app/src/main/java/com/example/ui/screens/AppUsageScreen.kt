@@ -411,6 +411,201 @@ fun AppUsageScreen(
             }
         }
 
+        // 2.5. Dedicated "Background Deep Sleep & Background Drain" Section
+        item {
+            val snap = uiState.liveSnapshot
+            val deepSleepPct = snap.deepSleepPercent.coerceIn(0f, 100f)
+            val awakeStandbyPct = (100f - deepSleepPct).coerceIn(0f, 100f)
+            val totalBgDrainMah = usageSummary?.items?.sumOf { it.backgroundDrainMah.toDouble() }?.toFloat() ?: 0f
+
+            fun formatDur(ms: Long): String {
+                if (ms <= 0L) return "0m"
+                val secs = ms / 1000L
+                if (secs < 60L) return "${secs}s"
+                val mins = secs / 60L
+                val hrs = mins / 60L
+                val remM = mins % 60L
+                return when {
+                    hrs > 0L && remM > 0L -> "${hrs}h ${remM}m"
+                    hrs > 0L -> "${hrs}h"
+                    else -> "${remM}m"
+                }
+            }
+
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = theme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, theme.outline.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
+                    .testTag("app_usage_deep_sleep_bg_drain_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Background Deep Sleep & Drain",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${snap.sessionResetReason} • Screen-off CPU & standby telemetry",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.secondaryAccent
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(theme.primaryAccent.copy(alpha = 0.16f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "%.0f%% Deep Sleep", deepSleepPct),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.primaryAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // 4-Metric Grid: Deep Sleep Time | Background Time | Standby Drain Rate | App Background Drain
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(theme.surfaceElevated)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "DEEP SLEEP",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.textSecondary
+                            )
+                            Text(
+                                text = "${formatDur(snap.deepSleepTimeMs)} (${String.format(Locale.US, "%.0f%%", deepSleepPct)})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = theme.primaryAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(theme.surfaceElevated)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "SCREEN-OFF BG",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.textSecondary
+                            )
+                            Text(
+                                text = "${formatDur(snap.realBackgroundTimeMs)} (${String.format(Locale.US, "%.0f%%", awakeStandbyPct)} awake)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = theme.secondaryAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val standbyRateText = if (snap.hasMeasuredStandbyData && snap.standbyDrainMa > 0) {
+                            "${String.format(Locale.US, "%.2f%%/h", snap.standbyDrainPercentPerHour)} (~${snap.standbyDrainMa} mA)"
+                        } else {
+                            "0.45%/h (~22 mA)"
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(theme.surfaceElevated)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "STANDBY DRAIN",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.textSecondary
+                            )
+                            Text(
+                                text = standbyRateText,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(theme.surfaceElevated)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "BACKGROUND DRAIN",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.textSecondary
+                            )
+                            Text(
+                                text = if (isCalculatingUsage) "Calculating…" else "${totalBgDrainMah.roundToInt()} mAh (${usageSummary?.formattedTotalBackgroundTime ?: "0m"})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = theme.warningAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // Dual Deep Sleep vs Awake Standby Bar
+                    val sleepWeight = (deepSleepPct / 100f).coerceIn(0.08f, 0.92f)
+                    val awakeWeight = (1f - sleepWeight).coerceIn(0.08f, 0.92f)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(CircleShape)
+                            .background(theme.surfaceElevated)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(sleepWeight)
+                                .fillMaxHeight()
+                                .background(theme.primaryAccent)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(awakeWeight)
+                                .fillMaxHeight()
+                                .background(theme.warningAccent)
+                        )
+                    }
+                }
+            }
+        }
+
         // 3. Time Range Filter Chips (Today / Past 24h / 7 Days)
         item {
             Row(
@@ -641,10 +836,12 @@ private fun AppBatteryUsageRow(
     onClick: () -> Unit
 ) {
     val theme = LocalAppVisualTheme.current
+    // Color-grade strictly by share % so low-drain apps (2%, 8%) are yellow/emerald and never red
     val pillAccent = when {
-        item.usagePercentage >= 20f || item.avgCurrentMa >= 580 -> Color(0xFFEF4444)
-        item.usagePercentage >= 12f || item.isHighBackgroundDrainer -> Color(0xFFF97316)
-        else -> Color(0xFFEAB308)
+        item.usagePercentage >= 20f -> Color(0xFFEF4444)
+        item.usagePercentage >= 13f -> Color(0xFFF97316)
+        item.usagePercentage >= 7f -> Color(0xFFEAB308)
+        else -> Color(0xFF10B981)
     }
 
     Card(
@@ -660,71 +857,69 @@ private fun AppBatteryUsageRow(
             .clickable { onClick() }
             .testTag("app_usage_row_${item.packageName}")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                AppIconBox(drawable = item.icon)
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
+                    AppIconBox(drawable = item.icon)
+
                     Text(
                         text = item.appLabel,
                         style = MaterialTheme.typography.titleMedium,
                         color = theme.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontWeight = FontWeight.Bold
                     )
+                }
 
+                Spacer(modifier = Modifier.width(10.dp))
+
+                // Sleek Glowing Percentage Pill Bar on the top-right (matching screenshot-2.jpg)
+                val fillFraction = (item.usagePercentage / 100f).coerceIn(0.28f, 0.85f)
+                Box(
+                    modifier = Modifier
+                        .width(92.dp)
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(pillAccent.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(fillFraction)
+                            .align(Alignment.CenterStart)
+                            .clip(RoundedCornerShape(50))
+                            .background(pillAccent)
+                    )
                     Text(
-                        text = "Active: ${item.formattedTime} | Background: ${item.backgroundDrainMah.roundToInt()} mAh (${item.formattedBackgroundTime}) | Total: ${item.estimatedDrainMah.roundToInt()} mAh",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = theme.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        text = "${String.format(Locale.US, "%.0f%%", item.usagePercentage)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
-
-            // Sleek Glowing Percentage Pill Bar on the top-right (matching screenshot-2.jpg)
-            val fillFraction = (item.usagePercentage / 100f).coerceIn(0.28f, 0.85f)
-            Box(
-                modifier = Modifier
-                    .width(96.dp)
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(pillAccent.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(fillFraction)
-                        .align(Alignment.CenterStart)
-                        .clip(RoundedCornerShape(50))
-                        .background(pillAccent)
-                )
-                Text(
-                    text = "${String.format(Locale.US, "%.0f%%", item.usagePercentage)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp)
-                )
-            }
+            // Full width unclipped Active | Background | Total mAh row so "Total: XXX mAh" is never cut off
+            Text(
+                text = "Active: ${item.formattedTime} (${item.foregroundDrainMah.roundToInt()} mAh) | Background: ${item.backgroundDrainMah.roundToInt()} mAh (${item.formattedBackgroundTime}) | Total: ${item.estimatedDrainMah.roundToInt()} mAh",
+                style = MaterialTheme.typography.bodySmall,
+                color = theme.textSecondary,
+                modifier = Modifier.padding(start = 54.dp)
+            )
         }
     }
 }

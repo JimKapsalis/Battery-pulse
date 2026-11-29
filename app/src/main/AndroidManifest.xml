@@ -39,7 +39,7 @@
 
         <!-- Primary Launcher Activity -->
         <activity
-            android:name="com.example.MainActivity"
+            android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication">
@@ -48,13 +48,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- Compatibility alias for explicit component invocations targeting applicationId package -->
-        <activity-alias
-            android:name="com.aistudio.batteryguru.vltpwx.MainActivity"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:targetActivity="com.example.MainActivity" />
 
         <service
             android:name="com.example.service.BatteryMonitorService"

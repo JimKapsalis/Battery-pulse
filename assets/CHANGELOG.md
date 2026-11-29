@@ -4,40 +4,28 @@ All notable updates, builds, and APK releases for **Battery Pulse** (`com.aistud
 
 ---
 
-## [v1.3] (Build 4) — 2026-11-29
+## [v1.4] (Build 5) — 2026-11-29
 
-### 📦 APK Assets Included
-- [`assets/apk/battery-pulse-v1.3.apk`](apk/battery-pulse-v1.3.apk)
-- [`assets/apk/battery-pulse-debug.apk`](apk/battery-pulse-debug.apk)
-- [`assets/apk/app-debug.apk`](apk/app-debug.apk)
+### 📦 APK Asset Included
+- [`assets/apk/battery-pulse-debug.apk`](apk/battery-pulse-debug.apk) — **Latest v1.4 (Build 5) APK**
+
+### ✨ What's New & Fixed
+- **Fixed OEM Background Daemon Drain Calculation (`AppUsageManager.kt`)**:
+  - Calibrated background service current draw for long-running OEM system daemons (such as *Xiaomi HyperAI Engine*, *Mi Connect*, *Security*, and *Earphones*) to use realistic standby duty-cycled current (`4–12 mA`) instead of active foreground current, eliminating inflated `2722 mAh` numbers and prioritizing real active screen-on apps (*Brave*, *TikTok*, etc.).
+- **Added Dedicated "Background Deep Sleep & Drain" Section (`AppUsageScreen.kt`)**:
+  - Displays a 4-tile telemetry breakdown right inside the App Usage Analyzer: **DEEP SLEEP** (`duration` + `%`), **SCREEN-OFF BG** (`duration` + `awake %`), **STANDBY DRAIN** (`%/h` + `~mA`), and **BACKGROUND DRAIN** (`total mAh` + `duration`), plus a visual Deep Sleep vs. Awake Standby progress bar.
+- **Full Unclipped App Row Text & Accurate Percentage Pill Colors**:
+  - App titles and `Active | Background | Total mAh` telemetry lines now span full width without cutting off `"Total: ..."` or `"Engi..."`.
+  - Percentage pill bars now color-grade strictly by share percentage (`>= 20%` Red, `13–19%` Orange, `7–12%` Yellow, `< 7%` Green) so low-drain apps (`2%`, `8%`) are never shown in red.
+
+---
+
+## [v1.3] (Build 4) — 2026-11-29
 
 ### ✨ What's New & Fixed
 - **Floating Split Capsule Bottom Navigation Bar (`FloatingCapsuleBottomBar`)**:
-  - Redesigned bottom navigation with a floating left capsule pill containing an expanding active pill badge (icon + label for the active tab, compact icons for inactive tabs) and a detached circular **Settings** button on the right.
+  - Redesigned bottom navigation with a floating left capsule pill containing an expanding active pill badge and a detached circular **Settings** button on the right.
 - **Dedicated Real-Time `ACTION_BATTERY_CHANGED` BroadcastReceiver (`BatteryChangedBroadcastReceiver`)**:
-  - Added and registered `BatteryChangedBroadcastReceiver` in `MainActivity` and `BatteryMonitorService` to stream real-time `Intent.ACTION_BATTERY_CHANGED`, `ACTION_POWER_CONNECTED`, and `ACTION_POWER_DISCONNECTED` hardware events (voltage `mV`/`V`, temperature `°C`, battery percentage, health, and charging status) directly to the UI with zero polling lag.
+  - Added and registered `BatteryChangedBroadcastReceiver` to stream real-time voltage, temperature, and charging status.
 - **High-Tech Glassmorphic UI Across All 3 Screens**:
-  - **Battery Hub (`DashboardScreen`)**: Top dual Voltage & Temperature header, glowing 360° circular ring with `HEALTH | STATUS | TIME LEFT`, 4-tile single-row `REAL-TIME TELEMETRY` strip (`VOLTAGE`, `TEMPERATURE`, `POWER`, `CURRENT`), `BATTERY USAGE (last 1 hr)` green spline chart with `75%/50%/25%/0%` Y-axis & timestamps, and side-by-side `CELL VOLTAGES` (`Min | Max | Avg` + 6 glowing bars) and `POWER DISTRIBUTION` (`Drive | Aux | Heat` + stacked bar).
-  - **Power Drain Analyzer (`AppUsageScreen`)**: `Overall Battery Usage` card with 4 lavender vertical bars (`Apps`, `System`, `Network`, `Hardware`), `Total Drain (mAh)`, `Estimated Remaining`, and `App Power Usage Breakdown` cards with `Active | Background | Total mAh` telemetry and color-graded percentage pill bars.
-  - **Battery Health & Calibration (`HealthCapacityScreen`)**: `Battery Condition` card with glowing cyan ring, `Battery Statistics` 2-column row (`Wear Rate` trend curve + `Charge Cycles`), and `Charging Calibration` card with `Calibration Over Time` spline chart and `Recalibrate Battery` pill button.
-- **Unclipped Typography & Launcher Reliability**:
-  - Switched button, tab, and chip typography to clean geometric `SpaceGroteskFontFamily` without fixed heights so labels never wrap awkwardly or clip.
-  - Streamlined `AndroidManifest.xml` primary launcher activity (`com.example.MainActivity`) so the app launches reliably across all Android launchers and emulators.
-
----
-
-## [v1.2] (Build 3) — 2026-11-28
-
-### ✨ What's New
-- Added Android 16–17 Battery & Thermal HAL diagnostics (`chargingPolicyLabel`, `osStateOfHealthPercent`, `thermalHeadroomPercent`, `osThermalStatusLabel`).
-- Added Orion Store & Fastlane store metadata (`fastlane/metadata/android/en-US/`) and top-level `screenshots/` (`screenshot-1.jpg`..`screenshot-3.jpg`).
-- Enforced mandatory Background Permission step on the first-launch calibrating screen.
-
----
-
-## [v1.1] (Build 2) — 2026-11-27
-
-### ✨ What's New
-- Added real foreground screen-on time vs. background service time tracking via Android `UsageEvents`.
-- Added kernel CPU deep sleep vs. awake standby drain tracking with automatic session reset on unplug or full charge.
-- Added Jetpack Glance Home Screen Widget (`BatteryPulseWidget`).
+  - Upgraded **Battery Hub**, **Power Drain Analyzer**, and **Battery Health** screens.

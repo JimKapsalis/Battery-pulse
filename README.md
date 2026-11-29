@@ -18,12 +18,10 @@
 
 ---
 
-## 📦 Pre-Built APK Downloads & Changelog (v1.3 • Build 4)
+## 📦 Pre-Built APK Download & Changelog (v1.3 • Build 4)
 
-Direct APK binaries and changelogs included in the repository:
-- [`assets/apk/battery-pulse-v1.3.apk`](assets/apk/battery-pulse-v1.3.apk) — **Latest v1.3 (Build 4) APK**
-- [`assets/apk/battery-pulse-debug.apk`](assets/apk/battery-pulse-debug.apk)
-- [`assets/apk/app-debug.apk`](assets/apk/app-debug.apk)
+Direct APK binary and changelog included in the repository:
+- [`assets/apk/battery-pulse-debug.apk`](assets/apk/battery-pulse-debug.apk) — **Latest v1.3 (Build 4) APK**
 - [`assets/CHANGELOG.md`](assets/CHANGELOG.md) & [`assets/apk/CHANGELOG.md`](assets/apk/CHANGELOG.md) — **Full Release Notes & Changelog**
 
 ---
