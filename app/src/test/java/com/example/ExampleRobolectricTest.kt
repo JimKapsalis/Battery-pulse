@@ -29,6 +29,11 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         val onboardingBtns = composeTestRule.onAllNodesWithTag("finish_onboarding_calculating_btn")
         if (onboardingBtns.fetchSemanticsNodes().isNotEmpty()) {
+            val bgBtns = composeTestRule.onAllNodesWithTag("onboarding_bg_settings_btn")
+            if (bgBtns.fetchSemanticsNodes().isNotEmpty()) {
+                bgBtns[0].performScrollTo().performClick()
+                composeTestRule.waitForIdle()
+            }
             onboardingBtns[0].performClick()
             composeTestRule.waitForIdle()
         }

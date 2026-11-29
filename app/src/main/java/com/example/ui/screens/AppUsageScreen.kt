@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -227,13 +228,13 @@ fun AppUsageScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
                                 .testTag("grant_usage_permission_btn")
                         ) {
                             Text(
                                 text = "Grant Usage Access in Android Settings",
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -328,22 +329,24 @@ fun AppUsageScreen(
                             .clip(RoundedCornerShape(14.dp))
                             .background(theme.surfaceElevated)
                             .border(1.dp, theme.outline.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "REAL SCREEN TIME",
+                                text = "SCREEN TIME",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = theme.textMuted
+                                color = theme.textMuted,
+                                maxLines = 1
                             )
                             Text(
                                 text = if (isCalculatingUsage) "Calculating…" else (usageSummary?.formattedTotalScreenTime ?: "Calculating…"),
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = theme.primaryAccent,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = JetBrainsMonoFontFamily
+                                fontFamily = JetBrainsMonoFontFamily,
+                                maxLines = 1
                             )
                         }
 
@@ -352,33 +355,37 @@ fun AppUsageScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "BACKGROUND TIME",
+                                text = "BACKGROUND",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = theme.textMuted
+                                color = theme.textMuted,
+                                maxLines = 1
                             )
                             Text(
                                 text = if (isCalculatingUsage) "Calculating…" else (usageSummary?.formattedTotalBackgroundTime ?: "Calculating…"),
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = theme.warningAccent,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = JetBrainsMonoFontFamily
+                                fontFamily = JetBrainsMonoFontFamily,
+                                maxLines = 1
                             )
                         }
 
                         Column(
-                            modifier = Modifier.weight(1.2f),
+                            modifier = Modifier.weight(1f),
                             horizontalAlignment = Alignment.End
                         ) {
                             Text(
                                 text = "TOP DRAINER",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = theme.textMuted
+                                color = theme.textMuted,
+                                maxLines = 1
                             )
                             Text(
                                 text = if (isCalculatingUsage) "Calculating…" else (usageSummary?.topAppLabel ?: "Calculating…"),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = theme.textPrimary,
                                 fontWeight = FontWeight.Bold,
+                                fontFamily = JetBrainsMonoFontFamily,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -889,7 +896,6 @@ private fun AppDrainInspectorDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
                         .testTag("open_app_system_settings_btn")
                 ) {
                     Icon(
@@ -901,7 +907,8 @@ private fun AppDrainInspectorDialog(
                     Text(
                         text = "Restrict Background / Force Stop in Android",
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
                     )
                 }
             }

@@ -1,0 +1,1 @@
+Real-time battery telemetry, thermal HAL & app drain analyzer for Android 11-17.

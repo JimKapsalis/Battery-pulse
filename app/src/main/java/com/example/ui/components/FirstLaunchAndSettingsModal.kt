@@ -617,7 +617,6 @@ fun FirstLaunchCalibrationWizard(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp)
                 .border(
                     width = if (canProceed) 0.dp else 1.dp,
                     color = if (showBgRequiredError) theme.dangerAccent else theme.secondaryAccent.copy(alpha = 0.6f),
@@ -635,7 +634,8 @@ fun FirstLaunchCalibrationWizard(
                     "Continue to Dashboard"
                 },
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
         }
     }

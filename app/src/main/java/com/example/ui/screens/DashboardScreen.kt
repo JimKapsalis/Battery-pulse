@@ -547,22 +547,24 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
                     .clip(RoundedCornerShape(14.dp))
                     .background(theme.surfaceElevated)
                     .border(1.dp, theme.outline.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "REAL SCREEN TIME",
+                        text = "SCREEN TIME",
                         style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary
+                        color = theme.textSecondary,
+                        maxLines = 1
                     )
                     Text(
                         text = formatRealDuration(snap.realScreenOnTimeMs),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = theme.secondaryAccent,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = JetBrainsMonoFontFamily
+                        fontFamily = JetBrainsMonoFontFamily,
+                        maxLines = 1
                     )
                 }
 
@@ -571,9 +573,10 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "BACKGROUND TIME",
+                        text = "BACKGROUND",
                         style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary
+                        color = theme.textSecondary,
+                        maxLines = 1
                     )
                     Text(
                         text = if (snap.realBackgroundTimeMs > 0L) {
@@ -581,21 +584,23 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
                         } else {
                             "Calculating…"
                         },
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = theme.primaryAccent,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = JetBrainsMonoFontFamily
+                        fontFamily = JetBrainsMonoFontFamily,
+                        maxLines = 1
                     )
                 }
 
                 Column(
-                    modifier = Modifier.weight(1.15f),
+                    modifier = Modifier.weight(1.1f),
                     horizontalAlignment = Alignment.End
                 ) {
                     Text(
                         text = "DEEP SLEEP",
                         style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary
+                        color = theme.textSecondary,
+                        maxLines = 1
                     )
                     Text(
                         text = if (hasStandby) {
@@ -603,10 +608,11 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
                         } else {
                             "Calculating…"
                         },
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = theme.primaryAccent,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = JetBrainsMonoFontFamily
+                        fontFamily = JetBrainsMonoFontFamily,
+                        maxLines = 1
                     )
                 }
             }
