@@ -67,16 +67,7 @@ fun BatteryGuruCrestLogo(
     isAnimated: Boolean = true
 ) {
     val theme = LocalAppVisualTheme.current
-    val infiniteTransition = rememberInfiniteTransition(label = "crest_pulse")
-    val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "crest_glow"
-    )
+    val glowAlpha = 0.65f
 
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
@@ -144,10 +135,9 @@ fun BatteryGuruCrestLogo(
 }
 
 /**
- * Glowing Neon Circular Battery Hub Gauge (matching screenshot-1.jpg):
- * - Outer soft neon green/cyan radial halo
+ * Glowing Neon Circular Battery Hub Gauge:
+ * - Outer soft neon green/cyan radial halo (eco-static to avoid 60fps GPU redraw drain)
  * - Crisp 360° dark track ring + glowing neon progress arc
- * - Center: Large bold "74%", "REMAINING" subtitle, and "⚡ Charging" pill badge
  */
 @Composable
 fun ElectricCoreGauge(
@@ -170,16 +160,7 @@ fun ElectricCoreGauge(
         label = "soc_sweep"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "neon_halo_anim")
-    val glowPulse by infiniteTransition.animateFloat(
-        initialValue = 0.75f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glow_pulse"
-    )
+    val glowPulse = 0.88f
 
     val ringColor = when {
         temperatureC >= 42f -> theme.dangerAccent

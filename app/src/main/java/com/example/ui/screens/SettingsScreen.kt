@@ -115,10 +115,7 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) {
-        while (true) {
-            refreshPermissionsState()
-            delay(900L)
-        }
+        refreshPermissionsState()
     }
 
     if (showResetConfirmDialog) {

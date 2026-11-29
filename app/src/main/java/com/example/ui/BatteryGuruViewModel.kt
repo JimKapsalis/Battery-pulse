@@ -122,15 +122,29 @@ class BatteryGuruViewModel(application: Application) : AndroidViewModel(applicat
         }
     )
 
+    @Volatile
+    private var isUiActivelyVisible: Boolean = true
+
     init {
         viewModelScope.launch {
             while (isActive) {
-                repository.refreshLiveTelemetry()
+                if (isUiActivelyVisible) {
+                    repository.refreshLiveTelemetry()
+                }
                 val delaySec = uiState.value.settings.refreshIntervalSeconds.coerceIn(1, 60)
-                delay(delaySec * 1000L)
+                val effectiveDelayMs = if (isUiActivelyVisible) delaySec * 1000L else 15_000L
+                delay(effectiveDelayMs)
             }
         }
         loadAppUsage(UsageTimeRange.TODAY)
+    }
+
+    fun setUiVisibility(visible: Boolean) {
+        val wasVisible = isUiActivelyVisible
+        isUiActivelyVisible = visible
+        if (visible && !wasVisible) {
+            repository.refreshLiveTelemetry()
+        }
     }
 
     fun refreshNow() {

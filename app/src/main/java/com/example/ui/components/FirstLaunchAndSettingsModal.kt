@@ -579,7 +579,9 @@ fun FirstLaunchCalibrationWizard(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (showBgRequiredError && !hasBgPerm && !hasPressedBgPerm) {
+        val canProceed = (hasBgPerm || hasPressedBgPerm) && hasUsagePerm
+
+        if (showBgRequiredError && !canProceed) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -590,7 +592,7 @@ fun FirstLaunchCalibrationWizard(
                     .testTag("bg_perm_required_warning")
             ) {
                 Text(
-                    text = "You have to enable the Background Permission first before continuing! Tap 'Background Battery Monitor' above.",
+                    text = "You must enable both Background Battery Monitor and App Usage Access permissions before continuing!",
                     style = MaterialTheme.typography.labelMedium,
                     color = theme.dangerAccent,
                     fontWeight = FontWeight.Bold,
@@ -601,8 +603,7 @@ fun FirstLaunchCalibrationWizard(
             Spacer(modifier = Modifier.height(6.dp))
         }
 
-        // PINNED BOTTOM ACTION BAR: Continue to Dashboard (gated on Background Permission)
-        val canProceed = hasBgPerm || hasPressedBgPerm
+        // PINNED BOTTOM ACTION BAR: Continue to Dashboard (gated on Background and Usage Permissions)
         Button(
             onClick = {
                 if (canProceed) {
@@ -629,7 +630,7 @@ fun FirstLaunchCalibrationWizard(
                 text = if (canProceed) {
                     "Continue to Dashboard"
                 } else if (showBgRequiredError) {
-                    "Enable Background Permission First"
+                    "Enable Background & Usage Permissions First"
                 } else {
                     "Continue to Dashboard"
                 },

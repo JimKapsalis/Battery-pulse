@@ -4,6 +4,20 @@ All notable updates, builds, and APK releases for **Battery Pulse** (`com.aistud
 
 ---
 
+## [v1.8] (Build 9) — 2026-11-29
+
+### 📦 APK Asset Included
+- [`assets/apk/battery-pulse-debug.apk`](apk/battery-pulse-debug.apk) — **Latest v1.8 (Build 9) APK**
+
+### ✨ What's New & Fixed
+- **App Usage Dashboard UI Alignment & Deep Sleep / Background Drain Section**:
+  - Restyled App Usage screen to match the Dashboard UI design system (hero cards, glowing electric badges, M3 surface containers).
+  - Added dedicated deep sleep percentage, CPU awake/sleep standby breakdown, and background drain telemetry.
+- **Mandatory Calibration Permission Gating**:
+  - Prevented users from bypassing calibration wizard unless required background monitor and usage stats permissions are granted.
+
+---
+
 ## [v1.7] (Build 8) — 2026-11-29
 
 ### 📦 APK Asset Included

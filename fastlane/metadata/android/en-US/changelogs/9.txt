@@ -1,0 +1,3 @@
+- Enhanced App Usage screen with Dashboard UI styling and deep sleep background drain telemetry
+- Gated calibration wizard on required background and usage permissions
+- Updated 30-day historical battery health tracking and Recharts visualization

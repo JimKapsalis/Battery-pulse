@@ -220,13 +220,20 @@ object AppUsageManager {
         }
     }
 
+    private var lastForegroundQueryMs: Long = 0L
+
     private fun detectCurrentForegroundPackage(context: Context, nowMs: Long): String? {
         if (!hasUsageStatsPermission(context)) {
             return context.packageName
         }
+        // Battery efficiency: throttle UsageStatsManager IPC queries to at most once every 12 seconds
+        if (lastTrackedForegroundPkg != null && (nowMs - lastForegroundQueryMs) in 0L..12_000L) {
+            return lastTrackedForegroundPkg
+        }
+        lastForegroundQueryMs = nowMs
         return try {
             val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return lastTrackedForegroundPkg
-            val events = usm.queryEvents(nowMs - 60_000L, nowMs)
+            val events = usm.queryEvents(nowMs - 30_000L, nowMs)
             val event = UsageEvents.Event()
             var latestPkg: String? = null
             var latestTime = 0L

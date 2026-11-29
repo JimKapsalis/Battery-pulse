@@ -86,6 +86,7 @@ import com.example.ui.components.SystemSettingsHelper
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.screens.AppUsageScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.DeepSleepScreen
 import com.example.ui.screens.HealthCapacityScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.AppVisualTheme
@@ -93,8 +94,10 @@ import com.example.ui.theme.LocalAppVisualTheme
 import com.example.ui.theme.MyApplicationTheme
 import java.util.Locale
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Settings
 
 enum class BatteryGuruDestination(
@@ -105,6 +108,7 @@ enum class BatteryGuruDestination(
 ) {
     DASHBOARD("dashboard", R.string.nav_dashboard, Icons.Filled.Speed, Icons.Outlined.Speed),
     APP_USAGE("apps", R.string.nav_apps, Icons.Filled.Apps, Icons.Outlined.Apps),
+    DEEP_SLEEP("deep_sleep", R.string.nav_deep_sleep, Icons.Filled.Bedtime, Icons.Outlined.Bedtime),
     HEALTH("health", R.string.nav_health, Icons.Filled.HealthAndSafety, Icons.Outlined.HealthAndSafety),
     SETTINGS("settings", R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
 }
@@ -121,13 +125,24 @@ open class MainActivity : ComponentActivity() {
 
             // Register BatteryChangedBroadcastReceiver while MainActivity is active to receive
             // real-time ACTION_BATTERY_CHANGED intents (voltage, temperature, charging status, level)
-            androidx.compose.runtime.DisposableEffect(context) {
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            androidx.compose.runtime.DisposableEffect(context, lifecycleOwner) {
                 val receiver = com.example.data.telemetry.BatteryChangedBroadcastReceiver.register(
                     context = context
                 ) { intent, _ ->
                     viewModel.onBatteryBroadcastReceived(intent)
                 }
+                val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    when (event) {
+                        androidx.lifecycle.Lifecycle.Event.ON_START,
+                        androidx.lifecycle.Lifecycle.Event.ON_RESUME -> viewModel.setUiVisibility(true)
+                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> viewModel.setUiVisibility(false)
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
                 onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
                     com.example.data.telemetry.BatteryChangedBroadcastReceiver.unregister(context, receiver)
                 }
             }
@@ -351,6 +366,11 @@ fun BatteryGuruApp(
                             onSelectRange = { viewModel.loadAppUsage(it) },
                             onRefresh = { viewModel.loadAppUsage(uiState.selectedUsageRange) }
                         )
+                        BatteryGuruDestination.DEEP_SLEEP -> DeepSleepScreen(
+                            uiState = uiState,
+                            onRefresh = { viewModel.refreshNow() },
+                            onNavigateToApps = { currentTabOrdinal = BatteryGuruDestination.APP_USAGE.ordinal }
+                        )
                         BatteryGuruDestination.HEALTH -> HealthCapacityScreen(
                             uiState = uiState,
                             onOpenCalibrationDialog = { showCalibrationDialog = true },
@@ -468,6 +488,7 @@ private fun FloatingCapsuleBottomBar(
     val primaryTabs = listOf(
         BatteryGuruDestination.DASHBOARD,
         BatteryGuruDestination.APP_USAGE,
+        BatteryGuruDestination.DEEP_SLEEP,
         BatteryGuruDestination.HEALTH
     )
     val settingsTab = BatteryGuruDestination.SETTINGS
@@ -478,17 +499,17 @@ private fun FloatingCapsuleBottomBar(
             .fillMaxWidth()
             .background(theme.background)
             .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left Floating Capsule Pill (Dashboard, App Usage, Health)
+        // Left Floating Capsule Pill (Dashboard, App Usage, Deep Sleep, Health)
         Row(
             modifier = Modifier
                 .weight(1f)
                 .clip(CircleShape)
                 .background(theme.primaryAccent.copy(alpha = 0.16f))
                 .border(1.dp, theme.primaryAccent.copy(alpha = 0.35f), CircleShape)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -503,7 +524,7 @@ private fun FloatingCapsuleBottomBar(
                         )
                         .clickable { onSelectTab(dest) }
                         .padding(
-                            horizontal = if (selected) 16.dp else 14.dp,
+                            horizontal = if (selected) 13.dp else 10.dp,
                             vertical = 10.dp
                         )
                         .testTag("nav_tab_${dest.routeId}"),
@@ -511,18 +532,18 @@ private fun FloatingCapsuleBottomBar(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                             contentDescription = label,
                             tint = if (selected) Color(0xFF001F0E) else theme.textPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                         if (selected) {
                             Text(
                                 text = label,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = Color(0xFF001F0E),
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
