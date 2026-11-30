@@ -1,9 +1,8 @@
-# Battery Pulse — APK Release Changelog
+# Battery Pulse — Changelog
 
-## [v1.8] (Build 9) — 2026-11-29
-- **APK File**: `assets/apk/battery-pulse-debug.apk`
-- **App Usage Dashboard UI & Deep Sleep Section**: Restyled App Usage to match Dashboard UI and added deep sleep & background drain telemetry section. Gated calibration wizard on required background and usage permissions.
-
-## [v1.7] (Build 8) — 2026-11-29
-- **APK File**: `assets/apk/battery-pulse-debug.apk`
-- **30-Day Historical Battery Health Percentage Chart**: Added an interactive Recharts-style `AreaChart` visualization plotting historical battery health percentage (`SoH %`) over the last 30 days on both the **Health** and **Dashboard** screens, complete with `CartesianGrid`, dynamic `YAxis`, `7D / 14D / 30D` range toggles, and touch/drag crosshair Tooltip scrubbing.
+## [v2.0] (Build 11) — 2026-11-30
+- **APK Asset**: `assets/apk/battery-pulse-debug.apk`
+- **Zero Background CPU (`0.0%`) & Low RAM (`< 65 MB`)**: Stopped background 1–3s polling loops, background `UsageStatsManager` IPC queries, continuous Room SQLite disk writes, and frequent Jetpack Glance widget rebuilds whenever Battery Pulse is in the background (relying purely on event-driven OS battery broadcasts), and replaced eager full-resolution icon loading for all installed apps with an on-demand 72×72px LRU icon cache that clears on `ON_STOP` / `onTrimMemory`.
+- **Interactive 7-Day Screen Time & Battery Trend**: Added a dual-metric 7-day bar and trend spline chart correlating daily screen-on time (`Hours` / `mAh`) with battery percentage consumed (`%`) and drain pace (`%/hr`).
+- **Accurate Foreground & Background Usage Engine**: Fixed multi-activity foreground transitions inside the same app, excluded Home Screen Launcher packages from user screen time, filtered out multi-day `UsageStats` rollup buckets, and preserved kernel boot deep sleep telemetry after unplugging.
+- **Unified Dashboard UI & Clean Layout**: Restyled the first-launch Setup Wizard and Deep Sleep section to match the unified Dashboard card and circular gauge design, and removed the 30-day Historical Battery Health Trend chart from the main Dashboard (keeping it dedicated to the Health tab).

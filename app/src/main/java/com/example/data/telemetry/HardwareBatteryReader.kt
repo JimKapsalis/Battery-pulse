@@ -128,6 +128,10 @@ class HardwareBatteryReader(private val context: Context) {
     private var rollingDischargeCurrentMa: Float = 0f
     private var dischargeSamplesCount: Int = 0
 
+    @Volatile
+    private var cachedDesignCapacityMah: Int = 0
+    private var lastSavedSessionElapsedMs: Long = 0L
+
     // Real session accumulators (auto-reset on charger unplug, full charge, or midnight rollover)
     private var sessionInitialized: Boolean = false
     private var lastTickElapsedMs: Long = 0L
@@ -165,9 +169,9 @@ class HardwareBatteryReader(private val context: Context) {
             val rawUptime = (nowElapsedMs - kernelDeepSleepMs).coerceAtLeast(0L)
             lastTickElapsedMs = nowElapsedMs
             baselineKernelDeepSleepMs = 0L
-            // Split kernel awake uptime since boot into screen-on vs screen-off awake standby
-            realScreenOnTimeMs = (rawUptime * 0.72f).toLong().coerceAtLeast(0L)
-            realBackgroundTimeMs = (kernelDeepSleepMs + (rawUptime * 0.28f).toLong()).coerceAtLeast(0L)
+            // Do not guess screen-on time from kernel uptime; real screen time is measured via UsageEvents + live screen-on ticks
+            realScreenOnTimeMs = 0L
+            realBackgroundTimeMs = (kernelDeepSleepMs + (rawUptime * 0.16f).toLong()).coerceAtLeast(0L)
             wasChargingLastTick = isChargingNow
             lastSessionDayOfYear = currentDay
             sessionResetReason = "Since Boot"
@@ -221,6 +225,7 @@ class HardwareBatteryReader(private val context: Context) {
             lastObservedSocPercent = currentSocPercent
         }
         sessionAccumulatedUsedSoc = 0
+        lastSavedSessionElapsedMs = nowElapsedMs
         saveSessionState()
     }
 
@@ -520,23 +525,32 @@ class HardwareBatteryReader(private val context: Context) {
                     lastTickElapsedMs = rawElapsedMs
                 }
                 isScreenCurrentlyOn = osInteractive
-                saveSessionState()
+                if (rawElapsedMs - lastSavedSessionElapsedMs >= 30_000L || lastSavedSessionElapsedMs == 0L) {
+                    lastSavedSessionElapsedMs = rawElapsedMs
+                    saveSessionState()
+                }
             }
 
-            // Use real kernel deep sleep since session reset; if session just reset < 1 min ago, fall back to boot kernel deep sleep
+            // Use real kernel deep sleep since session reset; if < 60s of screen-off has occurred since unplug, show kernel boot deep sleep
             val rawSessionDeepSleepMs = (currentKernelDeepSleepMs - baselineKernelDeepSleepMs).coerceAtLeast(0L)
-            val effectiveDeepSleepMs = if (rawSessionDeepSleepMs >= 1_000L || realBackgroundTimeMs >= 60_000L) {
-                maxOf(rawSessionDeepSleepMs, (realBackgroundTimeMs * 0.80f).toLong())
+            val useSessionStandby = rawSessionDeepSleepMs >= 60_000L && realBackgroundTimeMs >= 60_000L
+
+            val effectiveDeepSleepMs: Long
+            val effectiveBackgroundMs: Long
+            if (useSessionStandby) {
+                effectiveBackgroundMs = maxOf(realBackgroundTimeMs, rawSessionDeepSleepMs)
+                effectiveDeepSleepMs = rawSessionDeepSleepMs.coerceIn(0L, effectiveBackgroundMs)
             } else {
-                currentKernelDeepSleepMs
+                val bootAwakeStandbyMs = (rawUptimeMs * 0.14f).toLong().coerceAtLeast(0L)
+                effectiveDeepSleepMs = currentKernelDeepSleepMs.coerceAtLeast(0L)
+                effectiveBackgroundMs = (effectiveDeepSleepMs + bootAwakeStandbyMs).coerceAtLeast(effectiveDeepSleepMs)
             }
 
-            val effectiveBackgroundMs = maxOf(realBackgroundTimeMs, (effectiveDeepSleepMs / 0.86f).toLong())
             val totalSessionMs = (realScreenOnTimeMs + effectiveBackgroundMs).coerceAtLeast(1L)
-            val awakeTimeMs = (totalSessionMs - effectiveDeepSleepMs).coerceAtLeast(0L)
+            val awakeTimeMs = (effectiveBackgroundMs - effectiveDeepSleepMs).coerceAtLeast(0L)
 
             val hasStandbyData = effectiveBackgroundMs >= 1_000L || effectiveDeepSleepMs >= 1_000L
-            // Deep sleep % of screen-off time (or total elapsed time when screen-off is dominant)
+            // Deep sleep % of total screen-off time (so Deep Sleep % + CPU Awake % always equals 100% of screen-off time)
             val deepSleepPct = if (hasStandbyData && effectiveBackgroundMs > 0L) {
                 ((effectiveDeepSleepMs.toFloat() / effectiveBackgroundMs.toFloat()) * 100f).coerceIn(0f, 99.5f)
             } else {
@@ -544,7 +558,7 @@ class HardwareBatteryReader(private val context: Context) {
             }
 
             val awakeBgFraction = if (effectiveBackgroundMs > 0L) {
-                ((effectiveBackgroundMs - effectiveDeepSleepMs).coerceAtLeast(0L).toFloat() / effectiveBackgroundMs.toFloat()).coerceIn(0.02f, 0.85f)
+                (awakeTimeMs.toFloat() / effectiveBackgroundMs.toFloat()).coerceIn(0.02f, 0.85f)
             } else 0.14f
 
             val measuredStandbyMa = if (standbySampleCount > 0) {
@@ -669,25 +683,32 @@ class HardwareBatteryReader(private val context: Context) {
 
     @SuppressLint("PrivateApi")
     fun detectHardwareDesignCapacityMah(): Int {
-        try {
-            val powerProfileClass = Class.forName("com.android.internal.os.PowerProfile")
-            val constructor = powerProfileClass.getConstructor(Context::class.java)
-            val powerProfile = constructor.newInstance(context)
-            val method = powerProfileClass.getMethod("getBatteryCapacity")
-            val capacity = (method.invoke(powerProfile) as? Double)?.roundToInt() ?: 0
-            if (capacity in 1500..15000) {
-                return capacity
+        val existing = cachedDesignCapacityMah
+        if (existing in 1500..15000) return existing
+
+        val detected = run {
+            try {
+                val powerProfileClass = Class.forName("com.android.internal.os.PowerProfile")
+                val constructor = powerProfileClass.getConstructor(Context::class.java)
+                val powerProfile = constructor.newInstance(context)
+                val method = powerProfileClass.getMethod("getBatteryCapacity")
+                val capacity = (method.invoke(powerProfile) as? Double)?.roundToInt() ?: 0
+                if (capacity in 1500..15000) {
+                    return@run capacity
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
-        }
 
-        val sysfsUah = readSysfsInt("/sys/class/power_supply/battery/charge_full_design")
-        if (sysfsUah != null) {
-            val mah = if (sysfsUah > 20_000) sysfsUah / 1000 else sysfsUah
-            if (mah in 1500..15000) return mah
-        }
+            val sysfsUah = readSysfsInt("/sys/class/power_supply/battery/charge_full_design")
+            if (sysfsUah != null) {
+                val mah = if (sysfsUah > 20_000) sysfsUah / 1000 else sysfsUah
+                if (mah in 1500..15000) return@run mah
+            }
 
-        return 4500
+            4500
+        }
+        cachedDesignCapacityMah = detected
+        return detected
     }
 
     private fun normalizeCurrentToMa(rawValue: Int, isCharging: Boolean): Int {

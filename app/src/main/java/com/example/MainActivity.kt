@@ -123,27 +123,49 @@ open class MainActivity : ComponentActivity() {
             val activeTheme = AppVisualTheme.fromId(uiState.settings.selectedThemeId)
             val context = LocalContext.current
 
-            // Register BatteryChangedBroadcastReceiver while MainActivity is active to receive
-            // real-time ACTION_BATTERY_CHANGED intents (voltage, temperature, charging status, level)
+            // Register BatteryChangedBroadcastReceiver ONLY while MainActivity is actively started in the foreground,
+            // and unregister on ON_STOP so the stopped Activity consumes 0% background CPU.
             val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
             androidx.compose.runtime.DisposableEffect(context, lifecycleOwner) {
-                val receiver = com.example.data.telemetry.BatteryChangedBroadcastReceiver.register(
-                    context = context
-                ) { intent, _ ->
-                    viewModel.onBatteryBroadcastReceived(intent)
+                var activeReceiver: com.example.data.telemetry.BatteryChangedBroadcastReceiver? = null
+
+                fun ensureReceiverRegistered() {
+                    if (activeReceiver == null) {
+                        activeReceiver = com.example.data.telemetry.BatteryChangedBroadcastReceiver.register(
+                            context = context
+                        ) { intent, _ ->
+                            viewModel.onBatteryBroadcastReceived(intent)
+                        }
+                    }
                 }
+
+                fun ensureReceiverUnregistered() {
+                    activeReceiver?.let {
+                        com.example.data.telemetry.BatteryChangedBroadcastReceiver.unregister(context, it)
+                    }
+                    activeReceiver = null
+                }
+
+                ensureReceiverRegistered()
+
                 val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
                     when (event) {
                         androidx.lifecycle.Lifecycle.Event.ON_START,
-                        androidx.lifecycle.Lifecycle.Event.ON_RESUME -> viewModel.setUiVisibility(true)
-                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> viewModel.setUiVisibility(false)
+                        androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                            ensureReceiverRegistered()
+                            viewModel.setUiVisibility(true)
+                        }
+                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                            ensureReceiverUnregistered()
+                            viewModel.setUiVisibility(false)
+                        }
                         else -> Unit
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
                 onDispose {
                     lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
-                    com.example.data.telemetry.BatteryChangedBroadcastReceiver.unregister(context, receiver)
+                    ensureReceiverUnregistered()
                 }
             }
 
@@ -151,6 +173,11 @@ open class MainActivity : ComponentActivity() {
                 BatteryGuruApp(viewModel = viewModel, uiState = uiState)
             }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        com.example.data.usage.AppUsageManager.trimMemory()
     }
 }
 
@@ -364,7 +391,8 @@ fun BatteryGuruApp(
                         BatteryGuruDestination.APP_USAGE -> AppUsageScreen(
                             uiState = uiState,
                             onSelectRange = { viewModel.loadAppUsage(it) },
-                            onRefresh = { viewModel.loadAppUsage(uiState.selectedUsageRange) }
+                            onRefresh = { viewModel.loadAppUsage(uiState.selectedUsageRange, force = true) },
+                            onNavigateToDeepSleep = { currentTabOrdinal = BatteryGuruDestination.DEEP_SLEEP.ordinal }
                         )
                         BatteryGuruDestination.DEEP_SLEEP -> DeepSleepScreen(
                             uiState = uiState,

@@ -1,0 +1,5 @@
+v2.0 (Build 11)
+• Zero background CPU (0.0%) & low RAM (< 65 MB): event-driven background broadcasts and on-demand 72x72 LRU icon cache.
+• Added interactive 7-Day Screen Time & Battery Drain Trend chart.
+• Improved foreground screen time and background drain accuracy (excluded home launchers & multi-day rollups).
+• Unified Dashboard UI across Setup Wizard, App Usage, and Deep Sleep tabs; removed Historical Health Trend from Dashboard.

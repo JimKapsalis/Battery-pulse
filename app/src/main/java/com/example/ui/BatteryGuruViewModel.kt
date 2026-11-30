@@ -124,36 +124,52 @@ class BatteryGuruViewModel(application: Application) : AndroidViewModel(applicat
 
     @Volatile
     private var isUiActivelyVisible: Boolean = true
+    private var foregroundPollingJob: kotlinx.coroutines.Job? = null
+    private var appUsageLoadJob: kotlinx.coroutines.Job? = null
+    private var lastLoadedUsageRange: UsageTimeRange? = null
+    private var lastUsageLoadTimestampMs: Long = 0L
 
     init {
-        viewModelScope.launch {
-            while (isActive) {
-                if (isUiActivelyVisible) {
-                    repository.refreshLiveTelemetry()
-                }
-                val delaySec = uiState.value.settings.refreshIntervalSeconds.coerceIn(1, 60)
-                val effectiveDelayMs = if (isUiActivelyVisible) delaySec * 1000L else 15_000L
-                delay(effectiveDelayMs)
+        repository.setAppInForeground(true)
+        startForegroundPolling()
+        loadAppUsage(UsageTimeRange.TODAY)
+    }
+
+    private fun startForegroundPolling() {
+        if (foregroundPollingJob?.isActive == true) return
+        foregroundPollingJob = viewModelScope.launch {
+            while (isActive && isUiActivelyVisible) {
+                repository.refreshLiveTelemetry(isScreenInteractive = true)
+                val delaySec = repository.cachedUserSettings.refreshIntervalSeconds.coerceIn(1, 60)
+                delay(delaySec * 1000L)
             }
         }
-        loadAppUsage(UsageTimeRange.TODAY)
     }
 
     fun setUiVisibility(visible: Boolean) {
         val wasVisible = isUiActivelyVisible
         isUiActivelyVisible = visible
-        if (visible && !wasVisible) {
-            repository.refreshLiveTelemetry()
+        repository.setAppInForeground(visible)
+        if (visible) {
+            if (!wasVisible) {
+                repository.refreshLiveTelemetry(isScreenInteractive = true)
+            }
+            startForegroundPolling()
+        } else {
+            foregroundPollingJob?.cancel()
+            foregroundPollingJob = null
         }
     }
 
     fun refreshNow() {
-        repository.refreshLiveTelemetry()
-        loadAppUsage(_selectedUsageRange.value)
+        repository.refreshLiveTelemetry(isScreenInteractive = true)
+        loadAppUsage(_selectedUsageRange.value, force = true)
     }
 
     fun onBatteryBroadcastReceived(intent: android.content.Intent) {
-        repository.refreshLiveTelemetry(overrideIntent = intent, isScreenInteractive = true)
+        if (isUiActivelyVisible) {
+            repository.refreshLiveTelemetry(overrideIntent = intent, isScreenInteractive = true)
+        }
     }
 
     fun selectBenchMode(mode: TelemetryBenchMode) {
@@ -175,7 +191,6 @@ class BatteryGuruViewModel(application: Application) : AndroidViewModel(applicat
     fun updateRefreshIntervalSeconds(seconds: Int) {
         viewModelScope.launch {
             repository.setRefreshIntervalSeconds(seconds)
-            // Restart background service to pick up new interval immediately
             val ctx = getApplication<Application>()
             if (uiState.value.settings.isBackgroundServiceEnabled) {
                 BatteryMonitorService.startService(ctx)
@@ -211,17 +226,33 @@ class BatteryGuruViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun loadAppUsage(range: UsageTimeRange) {
+    fun loadAppUsage(range: UsageTimeRange, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val app = getApplication<Application>()
+        val hasPermNow = AppUsageManager.hasUsageStatsPermission(app)
+        val permChanged = hasPermNow != _hasUsagePermission.value
+        _hasUsagePermission.value = hasPermNow
+
+        if (!force &&
+            !permChanged &&
+            range == lastLoadedUsageRange &&
+            _appUsageSummary.value != null &&
+            (now - lastUsageLoadTimestampMs) < 3_000L
+        ) {
+            return
+        }
         _selectedUsageRange.value = range
-        viewModelScope.launch {
+        lastLoadedUsageRange = range
+        lastUsageLoadTimestampMs = now
+
+        appUsageLoadJob?.cancel()
+        appUsageLoadJob = viewModelScope.launch {
             _isLoadingUsage.value = true
-            val app = getApplication<Application>()
             val snap = repository.liveSnapshot.value
-            _hasUsagePermission.value = AppUsageManager.hasUsageStatsPermission(app)
             val summary = AppUsageManager.queryBatteryUsage(
                 context = app,
                 timeRange = range,
-                designCapacityMah = uiState.value.settings.designCapacityMah,
+                designCapacityMah = repository.cachedUserSettings.designCapacityMah,
                 liveDeviceDischargeMa = kotlin.math.abs(snap.currentNowMa),
                 liveVoltageMv = snap.voltageMv
             )

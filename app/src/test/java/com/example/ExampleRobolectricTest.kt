@@ -36,6 +36,11 @@ class ExampleRobolectricTest {
                 bgBtns[0].performScrollTo().performClick()
                 composeTestRule.waitForIdle()
             }
+            val usageBtns = composeTestRule.onAllNodesWithTag("onboarding_usage_settings_btn")
+            if (usageBtns.fetchSemanticsNodes().isNotEmpty()) {
+                usageBtns[0].performScrollTo().performClick()
+                composeTestRule.waitForIdle()
+            }
             onboardingBtns[0].performClick()
             composeTestRule.waitForIdle()
         }
@@ -47,9 +52,15 @@ class ExampleRobolectricTest {
         val modals = composeTestRule.onAllNodesWithTag("first_launch_calibration_modal")
         if (modals.fetchSemanticsNodes().isNotEmpty()) {
             composeTestRule.onNodeWithTag("first_launch_calibration_modal").assertIsDisplayed()
+            val bgBtns = composeTestRule.onAllNodesWithTag("onboarding_bg_settings_btn")
+            if (bgBtns.fetchSemanticsNodes().isNotEmpty()) {
+                bgBtns[0].performScrollTo().performClick()
+                composeTestRule.waitForIdle()
+            }
             val usageBtns = composeTestRule.onAllNodesWithTag("onboarding_usage_settings_btn")
             if (usageBtns.fetchSemanticsNodes().isNotEmpty()) {
-                usageBtns[0].performScrollTo().assertIsDisplayed()
+                usageBtns[0].performScrollTo().performClick()
+                composeTestRule.waitForIdle()
             }
             composeTestRule.onNodeWithTag("finish_onboarding_calculating_btn").performClick()
             composeTestRule.waitForIdle()
@@ -73,10 +84,11 @@ class ExampleRobolectricTest {
             .performScrollToNode(androidx.compose.ui.test.hasTestTag("dashboard_health_card"))
         composeTestRule.onNodeWithTag("dashboard_health_card").assertIsDisplayed()
 
-        // Verify Deep Sleep & Standby section
+        // Verify Deep Sleep & Standby section and Screen Time Battery Trend card
         composeTestRule.onNodeWithTag("dashboard_lazy_column")
             .performScrollToNode(androidx.compose.ui.test.hasTestTag("deep_sleep_standby_card"))
         composeTestRule.onNodeWithTag("deep_sleep_standby_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("screen_time_battery_trend_card").assertExists()
         println("TEST_2_DASHBOARD_WATTS_HEALTH_BAR_DEEP_SLEEP_PASSED")
     }
 
@@ -155,14 +167,33 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("app_usage_screen").assertIsDisplayed()
 
-        // Verify time filter chips (Today, Past 24h, 7 Days) and drain category chips
+        // Verify time filter chips (Today, Past 24h, 7 Days), Screen Time Battery Trend card, and drain category chips
         composeTestRule.onNodeWithTag("usage_filter_TODAY").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("usage_filter_LAST_24_HOURS").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("app_usage_screen")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("app_usage_screen_time_battery_trend_card"))
+        composeTestRule.onNodeWithTag("app_usage_screen_time_battery_trend_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("app_usage_screen")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("drain_type_filter_ALL_APPS"))
         composeTestRule.onNodeWithTag("drain_type_filter_ALL_APPS").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("drain_type_filter_BACKGROUND_DRAIN").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("drain_type_filter_ALL_APPS").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         println("TEST_7_APP_USAGE_BATTERY_DRAIN_ANALYZER_PASSED")
+    }
+
+    @Test
+    fun testDeepSleepSectionAndNavigation() {
+        dismissOnboardingIfVisible()
+
+        // Navigate to new Deep Sleep tab
+        composeTestRule.onNodeWithTag("nav_tab_deep_sleep").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("deep_sleep_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("deep_sleep_tile_duration").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("deep_sleep_tile_awake").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("deep_sleep_tile_bg_drain").performScrollTo().assertIsDisplayed()
+        println("TEST_8_DEEP_SLEEP_SECTION_PASSED")
     }
 
     @Test

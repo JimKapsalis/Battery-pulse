@@ -180,12 +180,11 @@ object SystemSettingsHelper {
 }
 
 /**
- * Full-screen First Setup screen:
- * - Upper section prominently displays "Calibrating…" with a live liquid calibration ring.
- * - Middle section displays any ungranted permissions (Notifications, Background, App Usage) and
- *   automatically hides each item the instant it is granted.
- * - Lower section ("down you put the compoments") lists all detected hardware battery components
- *   and provides a pinned Continue button at the bottom.
+ * Full-screen Initial Setup & Calibration Step Screen styled to match the Dashboard UI across the whole app:
+ * - Step progress header (Step 1: Permissions • Step 2: Sensors • Step 3: Ready)
+ * - Dashboard-style glowing circular calibration gauge (static & eco-efficient, 0 infinite animations)
+ * - Dashboard-style RoundedCornerShape(20.dp) cards for Required Permissions (Background Monitor, Usage Access, Notifications)
+ * - Dashboard-style 2x2 Hardware Telemetry & Sensor Grid at the bottom + pinned Continue button
  */
 @Composable
 fun FirstLaunchCalibrationWizard(
@@ -199,12 +198,13 @@ fun FirstLaunchCalibrationWizard(
     val theme = LocalAppVisualTheme.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var targetCalibrationProgress by remember { mutableFloatStateOf(0.25f) }
+    var targetCalibrationProgress by remember { mutableFloatStateOf(0.35f) }
 
     var hasNotifPerm by remember { mutableStateOf(SystemSettingsHelper.hasNotificationPermission(context)) }
     var hasBgPerm by remember { mutableStateOf(SystemSettingsHelper.isIgnoringBatteryOptimizations(context)) }
     var hasUsagePerm by remember { mutableStateOf(AppUsageManager.hasUsageStatsPermission(context)) }
     var hasPressedBgPerm by remember { mutableStateOf(SystemSettingsHelper.isIgnoringBatteryOptimizations(context)) }
+    var hasPressedUsagePerm by remember { mutableStateOf(AppUsageManager.hasUsageStatsPermission(context)) }
     var showBgRequiredError by remember { mutableStateOf(false) }
 
     val refreshPermissionsState = {
@@ -213,6 +213,11 @@ fun FirstLaunchCalibrationWizard(
         hasUsagePerm = AppUsageManager.hasUsageStatsPermission(context)
         if (hasBgPerm) {
             hasPressedBgPerm = true
+        }
+        if (hasUsagePerm) {
+            hasPressedUsagePerm = true
+        }
+        if ((hasBgPerm || hasPressedBgPerm) && (hasUsagePerm || hasPressedUsagePerm)) {
             showBgRequiredError = false
         }
     }
@@ -230,32 +235,23 @@ fun FirstLaunchCalibrationWizard(
     }
 
     LaunchedEffect(Unit) {
-        delay(100L)
-        targetCalibrationProgress = 0.65f
-        delay(250L)
+        refreshPermissionsState()
+        delay(120L)
+        targetCalibrationProgress = 0.72f
+        delay(220L)
         targetCalibrationProgress = 1.0f
-        while (true) {
-            refreshPermissionsState()
-            delay(800L)
-        }
     }
 
     val animatedProgress by animateFloatAsState(
         targetValue = targetCalibrationProgress,
-        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "calibration_sweep"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "calibrating_wave")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
-    )
+    val bgReady = hasBgPerm || hasPressedBgPerm
+    val usageReady = hasUsagePerm || hasPressedUsagePerm
+    val canProceed = bgReady && usageReady
+    val completedRequiredSteps = (if (bgReady) 1 else 0) + (if (usageReady) 1 else 0)
 
     Column(
         modifier = Modifier
@@ -263,7 +259,7 @@ fun FirstLaunchCalibrationWizard(
             .background(theme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("first_launch_calibration_modal"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
@@ -274,162 +270,235 @@ fun FirstLaunchCalibrationWizard(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // TOP HERO SECTION: Prominent "Calibrating…" display
-            Column(
+            // 1. Dashboard-Style App Header + 3-Step Setup Progress Bar
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    BatteryGuruCrestLogo(size = 24.dp)
+                    BatteryGuruCrestLogo(size = 34.dp)
+                    Column {
+                        Text(
+                            text = "Battery Pulse",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = theme.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Setup & Hardware Calibration",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.primaryAccent
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (canProceed) theme.primaryAccent.copy(alpha = 0.16f)
+                            else theme.warningAccent.copy(alpha = 0.16f)
+                        )
+                        .border(
+                            1.dp,
+                            if (canProceed) theme.primaryAccent.copy(alpha = 0.45f)
+                            else theme.warningAccent.copy(alpha = 0.45f),
+                            RoundedCornerShape(50)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
                     Text(
-                        text = "BATTERY PULSE • INITIAL CALIBRATION",
+                        text = if (canProceed) "Step 3/3 • Ready" else "Step ${completedRequiredSteps + 1} of 3",
                         style = MaterialTheme.typography.labelSmall,
-                        color = theme.secondaryAccent,
+                        color = if (canProceed) theme.primaryAccent else theme.warningAccent,
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Liquid Calibrating Core Ring
-                Box(
-                    modifier = Modifier.size(128.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val w = size.width
-                        val h = size.height
-                        val cx = w / 2f
-                        val cy = h / 2f
-                        val stroke = 8.dp.toPx()
-                        val r = (minOf(w, h) / 2f) - stroke
-
-                        val innerR = r - stroke * 0.65f
-                        val clipOval = Path().apply {
-                            addOval(Rect(cx - innerR, cy - innerR, cx + innerR, cy + innerR))
-                        }
-                        clipPath(clipOval) {
-                            drawCircle(
-                                color = theme.surfaceElevated,
-                                radius = innerR,
-                                center = Offset(cx, cy)
+            // Segmented 3-Step Pill Indicator (matching App Usage & Dashboard Segmented Bar)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(50))
+                    .background(theme.surface)
+                    .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(50))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val steps = listOf(
+                    "1. Background" to bgReady,
+                    "2. App Usage" to usageReady,
+                    "3. Sensors" to true
+                )
+                steps.forEach { (label, done) ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (done) theme.primaryAccent.copy(alpha = 0.20f)
+                                else theme.surfaceElevated
                             )
-                            val bottomY = cy + innerR
-                            val totalH = innerR * 2f
-                            val waterY = bottomY - (totalH * (animatedProgress * 0.78f).coerceIn(0.15f, 0.85f))
-                            val wavePath = Path().apply {
-                                val leftX = cx - innerR
-                                val rightX = cx + innerR
-                                moveTo(leftX, bottomY)
-                                var x = leftX
-                                while (x <= rightX) {
-                                    val norm = (x - leftX) / totalH
-                                    val y = waterY + sin(norm * 2f * PI.toFloat() + wavePhase) * 4.dp.toPx()
-                                    lineTo(x, y)
-                                    x += 8f
-                                }
-                                lineTo(rightX, bottomY)
-                                close()
-                            }
-                            drawPath(
-                                path = wavePath,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        theme.primaryAccent.copy(alpha = 0.28f),
-                                        theme.secondaryAccent.copy(alpha = 0.08f)
-                                    ),
-                                    startY = waterY,
-                                    endY = bottomY
-                                )
-                            )
-                        }
-
-                        drawCircle(
-                            color = theme.outline.copy(alpha = 0.35f),
-                            radius = r,
-                            center = Offset(cx, cy),
-                            style = Stroke(width = stroke)
-                        )
-
-                        drawArc(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(
-                                    theme.secondaryAccent,
-                                    theme.primaryAccent,
-                                    theme.secondaryAccent
-                                ),
-                                center = Offset(cx, cy)
-                            ),
-                            startAngle = -90f,
-                            sweepAngle = animatedProgress * 360f,
-                            useCenter = false,
-                            topLeft = Offset(cx - r, cy - r),
-                            size = Size(r * 2f, r * 2f),
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                    }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = "${(animatedProgress * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = theme.textPrimary,
-                            fontFamily = JetBrainsMonoFontFamily
-                        )
-                        Text(
-                            text = "Calibrating…",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = theme.primaryAccent,
-                            fontWeight = FontWeight.Bold
+                            text = if (done) "✓ $label" else label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (done) theme.primaryAccent else theme.textSecondary,
+                            fontWeight = if (done) FontWeight.Bold else FontWeight.Medium
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = "Calibrating…",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = theme.textPrimary,
-                    textAlign = TextAlign.Center
-                )
-
-                Text(
-                    text = "Reading battery sensors & hardware components (${snapshot.androidReleaseLabel})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = theme.textSecondary,
-                    textAlign = TextAlign.Center
-                )
             }
 
-            // MIDDLE SECTION (filling the space between Calibrating and Battery Components):
-            // Direct cards/buttons to open Android Settings for Notifications, Background & App Usage.
-            // Each permission row automatically disappears once granted!
-            if (!hasNotifPerm || !hasBgPerm || !hasUsagePerm) {
-                Spacer(modifier = Modifier.height(10.dp))
+            // 2. Dashboard-Style Circular Calibration Gauge + Status Summary Card
+            Box(
+                modifier = Modifier.size(164.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val cx = w / 2f
+                    val cy = h / 2f
+                    val stroke = 12.dp.toPx()
+                    val r = (minOf(w, h) / 2f) - stroke * 1.4f
+                    val arcTopLeft = Offset(cx - r, cy - r)
+                    val arcSize = Size(r * 2f, r * 2f)
 
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                theme.primaryAccent.copy(alpha = 0.06f),
+                                theme.primaryAccent.copy(alpha = 0.16f),
+                                Color.Transparent
+                            ),
+                            center = Offset(cx, cy),
+                            radius = r + stroke * 1.6f
+                        ),
+                        radius = r + stroke * 1.6f,
+                        center = Offset(cx, cy)
+                    )
+
+                    drawCircle(
+                        color = theme.surface,
+                        radius = r - stroke * 0.55f,
+                        center = Offset(cx, cy)
+                    )
+
+                    drawCircle(
+                        color = theme.outline.copy(alpha = 0.32f),
+                        radius = r,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = stroke)
+                    )
+
+                    val sweep = (animatedProgress * 360f).coerceIn(10f, 360f)
+                    drawArc(
+                        color = theme.primaryAccent.copy(alpha = 0.25f),
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = stroke * 1.75f, cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        color = theme.primaryAccent,
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${(animatedProgress * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = theme.primaryAccent
+                    )
+                    Text(
+                        text = if (canProceed) "Calibrated" else "Calibrating…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = theme.textSecondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // Dashboard-style "Calibration & Sensor Status" Card
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = theme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = if (canProceed) theme.primaryAccent else theme.warningAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (canProceed) "All Required Setup Steps Completed" else "Complete Required Setup Steps",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = theme.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "$completedRequiredSteps of 2 Required Permissions Ready",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (canProceed) theme.primaryAccent else theme.warningAccent,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Hardware sensors connected on ${snapshot.androidReleaseLabel} • ${snapshot.socPercent}% (${snapshot.voltageMv} mV)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = theme.textSecondary
+                    )
+                }
+            }
+
+            // 3. Required & Optional Permission Step Cards (Dashboard UI Card Style)
+            if (!hasNotifPerm || !hasBgPerm || !hasUsagePerm) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = theme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, theme.primaryAccent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -437,38 +506,70 @@ fun FirstLaunchCalibrationWizard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "PERMISSIONS & BACKGROUND SETUP",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.primaryAccent,
+                                text = "Setup Permissions",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = theme.textPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "TAP TO ENABLE IN SETTINGS",
+                                text = "Tap each step to enable",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = theme.secondaryAccent,
-                                fontFamily = JetBrainsMonoFontFamily
+                                color = theme.primaryAccent
                             )
                         }
 
                         if (!hasBgPerm) {
                             SetupPermissionActionRow(
                                 icon = Icons.Filled.SettingsApplications,
-                                title = "Background Battery Monitor (Required)",
+                                title = "Step 1: Background Monitor (Required)",
                                 subtitle = if (hasPressedBgPerm) {
-                                    "Background permission opened — ready to continue"
+                                    "Opened in Settings — ready to continue"
                                 } else {
-                                    "Required: tap here first to enable 24/7 background monitoring"
+                                    "Allow unrestricted background battery & deep sleep tracking"
                                 },
+                                isReady = hasPressedBgPerm,
                                 accentColor = if (showBgRequiredError && !hasPressedBgPerm) {
                                     theme.dangerAccent
+                                } else if (hasPressedBgPerm) {
+                                    theme.primaryAccent
                                 } else {
                                     theme.secondaryAccent
                                 },
                                 buttonTag = "onboarding_bg_settings_btn",
                                 onClick = {
                                     hasPressedBgPerm = true
-                                    showBgRequiredError = false
+                                    if (hasUsagePerm || hasPressedUsagePerm) {
+                                        showBgRequiredError = false
+                                    }
                                     onOpenBackgroundSystemSettings()
+                                }
+                            )
+                        }
+
+                        if (!hasUsagePerm) {
+                            SetupPermissionActionRow(
+                                icon = Icons.Filled.Bolt,
+                                title = "Step 2: App Usage Access (Required)",
+                                subtitle = if (hasPressedUsagePerm) {
+                                    "Opened in Settings — ready to continue"
+                                } else {
+                                    "Required for accurate screen time & per-app battery drain"
+                                },
+                                isReady = hasPressedUsagePerm,
+                                accentColor = if (showBgRequiredError && !hasPressedUsagePerm) {
+                                    theme.dangerAccent
+                                } else if (hasPressedUsagePerm) {
+                                    theme.primaryAccent
+                                } else {
+                                    theme.warningAccent
+                                },
+                                buttonTag = "onboarding_usage_settings_btn",
+                                onClick = {
+                                    hasPressedUsagePerm = true
+                                    if (hasBgPerm || hasPressedBgPerm) {
+                                        showBgRequiredError = false
+                                    }
+                                    AppUsageManager.openUsageAccessSettings(context)
                                 }
                             )
                         }
@@ -476,8 +577,9 @@ fun FirstLaunchCalibrationWizard(
                         if (!hasNotifPerm) {
                             SetupPermissionActionRow(
                                 icon = Icons.Filled.NotificationsActive,
-                                title = "Status Bar Notifications",
-                                subtitle = "Show live mA, Voltage & Temp in status bar",
+                                title = "Optional: Status Bar Telemetry",
+                                subtitle = "Show live mA, Voltage & Temp in your status bar",
+                                isReady = false,
                                 accentColor = theme.primaryAccent,
                                 buttonTag = "onboarding_notif_settings_btn",
                                 onClick = {
@@ -486,92 +588,69 @@ fun FirstLaunchCalibrationWizard(
                                 }
                             )
                         }
-
-                        if (!hasUsagePerm) {
-                            SetupPermissionActionRow(
-                                icon = Icons.Filled.Bolt,
-                                title = "App Usage Drain Access",
-                                subtitle = "See which apps are draining your phone battery",
-                                accentColor = theme.warningAccent,
-                                buttonTag = "onboarding_usage_settings_btn",
-                                onClick = { AppUsageManager.openUsageAccessSettings(context) }
-                            )
-                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // LOWER SECTION: Detected Battery Components ("and down you put the compoments")
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = theme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, theme.outline.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+            // 4. Dashboard-Style 2x2 Hardware Sensor Grid (matching DashboardScreen 2x2 grid)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "BATTERY COMPONENTS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = theme.primaryAccent,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "HARDWARE SENSORS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = theme.secondaryAccent,
-                            fontFamily = JetBrainsMonoFontFamily
-                        )
-                    }
+                    Text(
+                        text = "Detected Hardware Sensors",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = theme.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = snapshot.technology,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.primaryAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
+                val sign = if (snapshot.currentNowMa >= 0) "+" else ""
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     ComponentSensorRow(
                         icon = Icons.Filled.Memory,
-                        label = "Chemistry & Design Capacity",
-                        value = "${snapshot.technology} • $designCapacityMah mAh"
+                        label = "Capacity",
+                        value = "$designCapacityMah mAh",
+                        subValue = snapshot.technology,
+                        modifier = Modifier.weight(1f)
                     )
-
                     ComponentSensorRow(
                         icon = Icons.Filled.Bolt,
-                        label = "Voltage & Power Bus",
-                        value = "${snapshot.voltageMv} mV • ${String.format(Locale.US, "%.2f W", snapshot.powerWatts)} (${snapshot.pluggedLabel})"
+                        label = "Voltage & Power",
+                        value = String.format(Locale.US, "%.2f V", snapshot.voltageMv / 1000f),
+                        subValue = String.format(Locale.US, "%.2f W", snapshot.powerWatts),
+                        modifier = Modifier.weight(1f)
                     )
+                }
 
-                    val sign = if (snapshot.currentNowMa >= 0) "+" else ""
-                    val counterMah = snapshot.chargeCounterMah?.roundToInt() ?: ((snapshot.socPercent * designCapacityMah) / 100)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     ComponentSensorRow(
                         icon = Icons.Filled.Speed,
-                        label = "Current & Coulomb Counter",
-                        value = "$sign${snapshot.currentNowMa} mA • $counterMah mAh"
+                        label = "Live Current",
+                        value = "$sign${snapshot.currentNowMa} mA",
+                        subValue = snapshot.pluggedLabel,
+                        modifier = Modifier.weight(1f)
                     )
-
                     ComponentSensorRow(
                         icon = Icons.Filled.Thermostat,
-                        label = "NTC Thermal Sensor",
-                        value = "${String.format(Locale.US, "%.1f°C", snapshot.temperatureC)} • ${snapshot.thermalStressZone.label}"
-                    )
-
-                    ComponentSensorRow(
-                        icon = Icons.Filled.HealthAndSafety,
-                        label = "Battery Health & State",
-                        value = "Calculating… • ${snapshot.socPercent}% (${snapshot.osHealthLabel})"
-                    )
-
-                    ComponentSensorRow(
-                        icon = Icons.Filled.SettingsApplications,
-                        label = "Android 16–17 Battery & Thermal HAL",
-                        value = "${snapshot.androidReleaseLabel} • ${snapshot.chargingPolicyLabel} • ${snapshot.osThermalStatusLabel}"
+                        label = "Temperature",
+                        value = String.format(Locale.US, "%.1f°C", snapshot.temperatureC),
+                        subValue = snapshot.thermalStressZone.label,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -579,20 +658,18 @@ fun FirstLaunchCalibrationWizard(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        val canProceed = (hasBgPerm || hasPressedBgPerm) && hasUsagePerm
-
         if (showBgRequiredError && !canProceed) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(theme.dangerAccent.copy(alpha = 0.16f))
-                    .border(1.dp, theme.dangerAccent, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .border(1.dp, theme.dangerAccent, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
                     .testTag("bg_perm_required_warning")
             ) {
                 Text(
-                    text = "You must enable both Background Battery Monitor and App Usage Access permissions before continuing!",
+                    text = "Please enable Step 1 (Background Monitor) and Step 2 (App Usage Access) before continuing!",
                     style = MaterialTheme.typography.labelMedium,
                     color = theme.dangerAccent,
                     fontWeight = FontWeight.Bold,
@@ -613,24 +690,25 @@ fun FirstLaunchCalibrationWizard(
                 }
             },
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (canProceed) theme.primaryAccent else theme.surfaceElevated,
+                containerColor = if (canProceed) theme.primaryAccent else theme.surface,
                 contentColor = if (canProceed) Color(0xFF001F0E) else theme.textPrimary
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .height(52.dp)
                 .border(
                     width = if (canProceed) 0.dp else 1.dp,
-                    color = if (showBgRequiredError) theme.dangerAccent else theme.secondaryAccent.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(12.dp)
+                    color = if (showBgRequiredError) theme.dangerAccent else theme.outline.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(16.dp)
                 )
                 .testTag("finish_onboarding_calculating_btn"),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(16.dp)
         ) {
             Text(
                 text = if (canProceed) {
                     "Continue to Dashboard"
                 } else if (showBgRequiredError) {
-                    "Enable Background & Usage Permissions First"
+                    "Enable Step 1 & Step 2 Permissions First"
                 } else {
                     "Continue to Dashboard"
                 },
@@ -647,6 +725,7 @@ private fun SetupPermissionActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    isReady: Boolean,
     accentColor: Color,
     buttonTag: String,
     onClick: () -> Unit
@@ -655,60 +734,60 @@ private fun SetupPermissionActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(theme.surfaceElevated)
-            .border(1.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+            .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(buttonTag),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.weight(1f)
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(accentColor.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = icon,
+                    imageVector = if (isReady) Icons.Filled.CheckCircle else icon,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.titleSmall,
                     color = theme.textPrimary,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = theme.textSecondary
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(accentColor.copy(alpha = 0.2f))
-                .border(1.dp, accentColor.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .clip(RoundedCornerShape(50))
+                .background(accentColor.copy(alpha = 0.18f))
+                .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(50))
+                .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Text(
-                text = "Settings",
+                text = if (isReady) "Ready ✓" else "Enable ›",
                 style = MaterialTheme.typography.labelSmall,
                 color = accentColor,
                 fontWeight = FontWeight.Bold
@@ -721,51 +800,59 @@ private fun SetupPermissionActionRow(
 private fun ComponentSensorRow(
     icon: ImageVector,
     label: String,
-    value: String
+    value: String,
+    subValue: String,
+    modifier: Modifier = Modifier
 ) {
     val theme = LocalAppVisualTheme.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(theme.surfaceElevated)
-            .border(1.dp, theme.outline.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = theme.surface),
+        modifier = modifier
+            .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = theme.primaryAccent,
-                modifier = Modifier.size(15.dp)
-            )
-            Column {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = theme.textSecondary
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = theme.primaryAccent,
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = value,
-                    style = MaterialTheme.typography.labelMedium,
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
                     color = theme.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = JetBrainsMonoFontFamily
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = subValue,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = theme.primaryAccent,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
-        Icon(
-            imageVector = Icons.Filled.CheckCircle,
-            contentDescription = "Detected",
-            tint = theme.primaryAccent,
-            modifier = Modifier.size(15.dp)
-        )
     }
 }
 

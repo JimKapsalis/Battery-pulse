@@ -116,9 +116,33 @@ class BatteryRepository private constructor(
     private val _isBackgroundServiceRunning = MutableStateFlow(false)
     val isBackgroundServiceRunning: StateFlow<Boolean> = _isBackgroundServiceRunning.asStateFlow()
 
+    private val _isAppInForeground = MutableStateFlow(false)
+    val isAppInForeground: StateFlow<Boolean> = _isAppInForeground.asStateFlow()
+
+    @Volatile
+    var cachedUserSettings: UserBatterySettings = UserBatterySettings(
+        designCapacityMah = 4500,
+        thermalAlertThresholdC = 40.0f,
+        chargeLimitAlertPercent = 85,
+        isBackgroundServiceEnabled = true,
+        hasCompletedFirstLaunchCalibration = false,
+        selectedThemeId = "volt_emerald",
+        refreshIntervalSeconds = 3,
+        isNotificationsEnabled = true
+    )
+        private set
+
     private var lastSampleTimestampMs: Long = 0L
+    private var lastPruneTimestampMs: Long = 0L
+    private var lastAppUsageSampleMs: Long = 0L
     private var lastChargeTickTimestampMs: Long = 0L
+    private var lastChargeDbUpdateMs: Long = 0L
+    private var lastChargeRecordedSoc: Int = -1
     private var lastKnownChargeCounterMah: Float? = null
+    @Volatile
+    private var hasActiveChargeSessionInMemory: Boolean = false
+    @Volatile
+    private var initializedChargeSessionCheck: Boolean = false
 
     val completedChargeSessions: Flow<List<ChargeSessionEntity>> =
         dao.getCompletedChargeSessions().catch { emit(emptyList()) }
@@ -186,7 +210,9 @@ class BatteryRepository private constructor(
                 selectedThemeId = themeId,
                 refreshIntervalSeconds = refreshSec,
                 isNotificationsEnabled = notifEnabled
-            )
+            ).also { latest ->
+                cachedUserSettings = latest
+            }
         }
 
     val batteryHealthState: StateFlow<BatteryHealthCalculationState> = combine(
@@ -253,7 +279,7 @@ class BatteryRepository private constructor(
         }
     }.stateIn(
         scope = scope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5000),
         initialValue = BatteryHealthCalculationState.Calculating(
             designCapacityMah = 4500,
             activeSessionStartSoc = null,
@@ -264,9 +290,11 @@ class BatteryRepository private constructor(
     )
 
     init {
+        cachedUserSettings = getInitialUserSettingsSync()
         scope.launch {
             try {
                 autoDetectedDesignMah = hardwareReader.detectHardwareDesignCapacityMah()
+                cachedUserSettings = getInitialUserSettingsSync()
                 val initial = hardwareReader.readSnapshot()
                 benchSimulatedSoc = initial.socPercent.toFloat()
                 benchCurrentTempC = initial.temperatureC
@@ -274,7 +302,6 @@ class BatteryRepository private constructor(
 
                 recordThermalSampleIfNeeded(initial, force = true)
                 updateChargeSessionState(initial)
-                AppUsageManager.recordLiveHardwareSample(appContext, initial)
             } catch (_: Throwable) {
             }
         }
@@ -300,6 +327,13 @@ class BatteryRepository private constructor(
         _isBackgroundServiceRunning.value = running
     }
 
+    fun setAppInForeground(inForeground: Boolean) {
+        _isAppInForeground.value = inForeground
+        if (!inForeground) {
+            AppUsageManager.trimMemory()
+        }
+    }
+
     fun refreshLiveTelemetry(
         overrideIntent: Intent? = null,
         isScreenInteractive: Boolean = true
@@ -312,18 +346,35 @@ class BatteryRepository private constructor(
             applyBenchModeOverlay(hwSnapshot, mode)
         }
         _liveSnapshot.value = snapshot
-        scope.launch {
-            try {
-                if (isScreenInteractive) {
-                    AppUsageManager.recordLiveHardwareSample(appContext, snapshot)
+        val now = snapshot.timestampMs
+        val inForeground = _isAppInForeground.value
+        val forceBench = mode != TelemetryBenchMode.LIVE_HARDWARE
+        val thermalIntervalMs = if (inForeground) 15_000L else 300_000L
+        val needThermalSample = forceBench || (now - lastSampleTimestampMs >= thermalIntervalMs)
+        val needAppUsageSample = inForeground && isScreenInteractive && (now - lastAppUsageSampleMs >= 10_000L)
+        val needChargeCheck = !initializedChargeSessionCheck ||
+            snapshot.isCharging ||
+            hasActiveChargeSessionInMemory
+
+        if (needThermalSample || needAppUsageSample || needChargeCheck) {
+            scope.launch {
+                try {
+                    if (needAppUsageSample) {
+                        lastAppUsageSampleMs = now
+                        AppUsageManager.recordLiveHardwareSample(appContext, snapshot)
+                    }
+                    if (needThermalSample) {
+                        recordThermalSampleIfNeeded(
+                            snapshot = snapshot,
+                            force = forceBench,
+                            isScreenInteractive = isScreenInteractive
+                        )
+                    }
+                    if (needChargeCheck) {
+                        updateChargeSessionState(snapshot)
+                    }
+                } catch (_: Throwable) {
                 }
-                recordThermalSampleIfNeeded(
-                    snapshot = snapshot,
-                    force = mode != TelemetryBenchMode.LIVE_HARDWARE,
-                    isScreenInteractive = isScreenInteractive
-                )
-                updateChargeSessionState(snapshot)
-            } catch (_: Throwable) {
             }
         }
         return snapshot
@@ -400,8 +451,8 @@ class BatteryRepository private constructor(
         isScreenInteractive: Boolean = true
     ) {
         val now = snapshot.timestampMs
-        // When screen is off and not charging, throttle disk writes to every 5 minutes to preserve battery
-        val minIntervalMs = if (isScreenInteractive || snapshot.isCharging) 2_500L else 300_000L
+        val inForeground = _isAppInForeground.value
+        val minIntervalMs = if (inForeground && isScreenInteractive) 15_000L else 300_000L
         if (force || now - lastSampleTimestampMs >= minIntervalMs) {
             lastSampleTimestampMs = now
             dao.insertThermalSample(
@@ -415,15 +466,39 @@ class BatteryRepository private constructor(
                     powerWatts = snapshot.powerWatts
                 )
             )
-            dao.pruneOldThermalSamples(now - 24 * 3600 * 1000L)
+            if (now - lastPruneTimestampMs >= 3_600_000L || lastPruneTimestampMs == 0L) {
+                lastPruneTimestampMs = now
+                dao.pruneOldThermalSamples(now - 24 * 3600 * 1000L)
+            }
         }
     }
 
     private suspend fun updateChargeSessionState(snapshot: LiveBatterySnapshot) {
         val now = snapshot.timestampMs
+        val isBench = _benchMode.value != TelemetryBenchMode.LIVE_HARDWARE
+
+        // Fast-path skip when discharging and no active session exists
+        if (!snapshot.isCharging && initializedChargeSessionCheck && !hasActiveChargeSessionInMemory) {
+            return
+        }
+        // Throttle live charging DB updates to once every 15s unless SoC changed or in bench simulation
+        if (snapshot.isCharging &&
+            initializedChargeSessionCheck &&
+            hasActiveChargeSessionInMemory &&
+            !isBench &&
+            snapshot.socPercent == lastChargeRecordedSoc &&
+            (now - lastChargeDbUpdateMs) < 15_000L
+        ) {
+            return
+        }
+
         val active = dao.getActiveChargeSessionOnce()
+        initializedChargeSessionCheck = true
+        hasActiveChargeSessionInMemory = active != null
 
         if (snapshot.isCharging) {
+            lastChargeDbUpdateMs = now
+            lastChargeRecordedSoc = snapshot.socPercent
             if (active == null) {
                 lastChargeTickTimestampMs = now
                 lastKnownChargeCounterMah = snapshot.chargeCounterMah
@@ -446,6 +521,7 @@ class BatteryRepository private constructor(
                     isInProgress = true
                 )
                 dao.insertChargeSession(newSession)
+                hasActiveChargeSessionInMemory = true
             } else {
                 val elapsedHours = ((now - lastChargeTickTimestampMs).coerceIn(0L, 300_000L)) / 3_600_000f
                 lastChargeTickTimestampMs = now
@@ -463,7 +539,7 @@ class BatteryRepository private constructor(
 
                 val newEndSoc = snapshot.socPercent.coerceAtLeast(active.startSoc)
                 val newDeltaSoc = (newEndSoc - active.startSoc).coerceAtLeast(0)
-                val settings = userSettings.first()
+                val settings = cachedUserSettings
 
                 val minExpectedMahForDelta = (newDeltaSoc / 100f) * settings.designCapacityMah * 0.945f
                 val updatedChargedMah = (active.chargedMah + stepMah).coerceAtLeast(
@@ -487,8 +563,7 @@ class BatteryRepository private constructor(
                     peakTempC = peakTemp
                 )
 
-                val shouldFinalize = newEndSoc >= 100 ||
-                    (_benchMode.value != TelemetryBenchMode.LIVE_HARDWARE && newDeltaSoc >= 16)
+                val shouldFinalize = newEndSoc >= 100 || (isBench && newDeltaSoc >= 16)
 
                 dao.updateChargeSession(
                     active.copy(
@@ -508,10 +583,11 @@ class BatteryRepository private constructor(
                         isInProgress = !shouldFinalize
                     )
                 )
+                hasActiveChargeSessionInMemory = !shouldFinalize
             }
         } else if (active != null) {
             if (active.deltaSoc >= 1 || active.chargedMah >= 25f) {
-                val settings = userSettings.first()
+                val settings = cachedUserSettings
                 val isValid = active.deltaSoc >= BatteryHealthCalculationState.MIN_CALIBRATION_DELTA_SOC
                 val estFullMah = if (isValid && active.deltaSoc > 0) {
                     ((active.chargedMah / active.deltaSoc.toFloat()) * 100f)
@@ -531,6 +607,7 @@ class BatteryRepository private constructor(
             } else {
                 dao.deleteChargeSessionById(active.id)
             }
+            hasActiveChargeSessionInMemory = false
             lastKnownChargeCounterMah = null
         }
     }
@@ -593,6 +670,7 @@ class BatteryRepository private constructor(
 
     suspend fun updateDesignCapacityMah(newCapacityMah: Int) {
         val clamped = newCapacityMah.coerceIn(1000, 20000)
+        cachedUserSettings = cachedUserSettings.copy(designCapacityMah = clamped)
         fastBootPrefs.edit().putInt("design_capacity_mah", clamped).apply()
         appContext.batteryDataStore.edit { prefs ->
             prefs[KEY_DESIGN_CAPACITY_MAH] = clamped
@@ -600,18 +678,23 @@ class BatteryRepository private constructor(
     }
 
     suspend fun updateThermalAlertThreshold(thresholdC: Float) {
+        val clamped = thresholdC.coerceIn(33f, 50f)
+        cachedUserSettings = cachedUserSettings.copy(thermalAlertThresholdC = clamped)
         appContext.batteryDataStore.edit { prefs ->
-            prefs[KEY_THERMAL_ALERT_C] = thresholdC.coerceIn(33f, 50f)
+            prefs[KEY_THERMAL_ALERT_C] = clamped
         }
     }
 
     suspend fun updateChargeLimitAlert(limitPercent: Int) {
+        val clamped = limitPercent.coerceIn(70, 100)
+        cachedUserSettings = cachedUserSettings.copy(chargeLimitAlertPercent = clamped)
         appContext.batteryDataStore.edit { prefs ->
-            prefs[KEY_CHARGE_LIMIT_PERCENT] = limitPercent.coerceIn(70, 100)
+            prefs[KEY_CHARGE_LIMIT_PERCENT] = clamped
         }
     }
 
     suspend fun setBackgroundMonitorEnabled(enabled: Boolean) {
+        cachedUserSettings = cachedUserSettings.copy(isBackgroundServiceEnabled = enabled)
         fastBootPrefs.edit().putBoolean("bg_service_enabled", enabled).apply()
         appContext.batteryDataStore.edit { prefs ->
             prefs[KEY_BG_SERVICE_ENABLED] = enabled
@@ -619,6 +702,7 @@ class BatteryRepository private constructor(
     }
 
     suspend fun setFirstLaunchCalibrationCompleted(completed: Boolean) {
+        cachedUserSettings = cachedUserSettings.copy(hasCompletedFirstLaunchCalibration = completed)
         fastBootPrefs.edit().putBoolean("first_launch_calibrating_v3_done", completed).apply()
         appContext.batteryDataStore.edit { prefs ->
             prefs[KEY_FIRST_LAUNCH_DONE] = completed
@@ -626,6 +710,7 @@ class BatteryRepository private constructor(
     }
 
     suspend fun setSelectedThemeId(themeId: String) {
+        cachedUserSettings = cachedUserSettings.copy(selectedThemeId = themeId)
         fastBootPrefs.edit().putString("selected_theme_id", themeId).apply()
         appContext.batteryDataStore.edit { prefs ->
             prefs[KEY_SELECTED_THEME_ID] = themeId
@@ -634,6 +719,7 @@ class BatteryRepository private constructor(
 
     suspend fun setRefreshIntervalSeconds(seconds: Int) {
         val clamped = seconds.coerceIn(1, 60)
+        cachedUserSettings = cachedUserSettings.copy(refreshIntervalSeconds = clamped)
         fastBootPrefs.edit().putInt("refresh_interval_seconds", clamped).apply()
         appContext.batteryDataStore.edit { prefs ->
             prefs[KEY_REFRESH_INTERVAL_SECONDS] = clamped
@@ -641,6 +727,7 @@ class BatteryRepository private constructor(
     }
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
+        cachedUserSettings = cachedUserSettings.copy(isNotificationsEnabled = enabled)
         fastBootPrefs.edit().putBoolean("notifications_enabled", enabled).apply()
         appContext.batteryDataStore.edit { prefs ->
             prefs[KEY_NOTIFICATIONS_ENABLED] = enabled

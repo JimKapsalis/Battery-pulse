@@ -94,6 +94,7 @@ fun AppUsageScreen(
     uiState: BatteryGuruUiState,
     onSelectRange: (UsageTimeRange) -> Unit,
     onRefresh: () -> Unit,
+    onNavigateToDeepSleep: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val theme = LocalAppVisualTheme.current
@@ -341,201 +342,133 @@ fun AppUsageScreen(
             }
         }
 
-        // 2.5. Dedicated "Background Deep Sleep & Background Drain" Section
+        // 3.5. Dashboard-Style App Usage Overview Row (Total Drain mAh, Total Active Time, and Quick Link to Deep Sleep Section)
         item {
-            val snap = uiState.liveSnapshot
-            val deepSleepPct = snap.deepSleepPercent.coerceIn(0f, 100f)
-            val awakeStandbyPct = (100f - deepSleepPct).coerceIn(0f, 100f)
-            val totalBgDrainMah = usageSummary?.items?.sumOf { it.backgroundDrainMah.toDouble() }?.toFloat() ?: 0f
-
-            fun formatDur(ms: Long): String {
-                if (ms <= 0L) return "0m"
-                val secs = ms / 1000L
-                if (secs < 60L) return "${secs}s"
-                val mins = secs / 60L
-                val hrs = mins / 60L
-                val remM = mins % 60L
-                return when {
-                    hrs > 0L && remM > 0L -> "${hrs}h ${remM}m"
-                    hrs > 0L -> "${hrs}h"
-                    else -> "${remM}m"
-                }
+            val totalDrainText = if (isCalculatingUsage) {
+                "0.0 mAh"
+            } else {
+                String.format(Locale.US, "%.1f mAh", usageSummary?.totalEstimatedDrainMah ?: 0f)
             }
+            val totalScreenText = if (isCalculatingUsage) {
+                "0m"
+            } else {
+                usageSummary?.formattedTotalScreenTime ?: "0m"
+            }
+            val deepSleepPct = uiState.liveSnapshot.deepSleepPercent.coerceIn(0f, 100f)
 
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = theme.surface),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, theme.outline.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
-                    .testTag("app_usage_deep_sleep_bg_drain_card")
+                    .testTag("app_usage_deep_sleep_bg_drain_card"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
+                // Active App Drain Card
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = theme.surface),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .weight(1f)
+                        .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Background Deep Sleep & Drain",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = theme.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${snap.sessionResetReason} • Screen-off CPU & standby telemetry",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.secondaryAccent
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(theme.primaryAccent.copy(alpha = 0.16f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = String.format(Locale.US, "%.0f%% Deep Sleep", deepSleepPct),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.primaryAccent,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    // 4-Metric Grid: Deep Sleep Time | Background Time | Standby Drain Rate | App Background Drain
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(theme.surfaceElevated)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "DEEP SLEEP",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textSecondary
-                            )
-                            Text(
-                                text = "${formatDur(snap.deepSleepTimeMs)} (${String.format(Locale.US, "%.0f%%", deepSleepPct)})",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = theme.primaryAccent,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(theme.surfaceElevated)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "SCREEN-OFF BG",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textSecondary
-                            )
-                            Text(
-                                text = "${formatDur(snap.realBackgroundTimeMs)} (${String.format(Locale.US, "%.0f%%", awakeStandbyPct)} awake)",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = theme.secondaryAccent,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val standbyRateText = if (snap.hasMeasuredStandbyData && snap.standbyDrainMa > 0) {
-                            "${String.format(Locale.US, "%.2f%%/h", snap.standbyDrainPercentPerHour)} (~${snap.standbyDrainMa} mA)"
-                        } else {
-                            "Calculating…"
-                        }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(theme.surfaceElevated)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "STANDBY DRAIN",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textSecondary
-                            )
-                            Text(
-                                text = standbyRateText,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = theme.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(theme.surfaceElevated)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "BACKGROUND DRAIN",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textSecondary
-                            )
-                            Text(
-                                text = if (isCalculatingUsage) "Calculating…" else "${totalBgDrainMah.roundToInt()} mAh (${usageSummary?.formattedTotalBackgroundTime ?: "0m"})",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = theme.warningAccent,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    // Dual Deep Sleep vs Awake Standby Bar
-                    val sleepWeight = (deepSleepPct / 100f).coerceIn(0.08f, 0.92f)
-                    val awakeWeight = (1f - sleepWeight).coerceIn(0.08f, 0.92f)
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(CircleShape)
-                            .background(theme.surfaceElevated)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(sleepWeight)
-                                .fillMaxHeight()
-                                .background(theme.primaryAccent)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Bolt,
+                                contentDescription = null,
+                                tint = theme.primaryAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Total App Drain",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = totalDrainText,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold
                         )
-                        Box(
-                            modifier = Modifier
-                                .weight(awakeWeight)
-                                .fillMaxHeight()
-                                .background(theme.warningAccent)
+                        Text(
+                            text = "$totalScreenText foreground usage",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.textSecondary
+                        )
+                    }
+                }
+
+                // Deep Sleep & Standby Quick Summary Card
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = theme.surface),
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .clickable { onNavigateToDeepSleep() }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.HourglassTop,
+                                contentDescription = null,
+                                tint = theme.secondaryAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Deep Sleep",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = String.format(Locale.US, "%.0f%%", deepSleepPct),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = theme.secondaryAccent,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Tap to open Deep Sleep section ›",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
 
+        // 3.7. 7-Day Screen Time & Battery Drain Trend Card
+        item {
+            ScreenTimeBatteryTrendCard(
+                uiState = uiState,
+                effectiveScreenOnMs = maxOf(
+                    uiState.liveSnapshot.realScreenOnTimeMs,
+                    usageSummary?.totalScreenTimeMs ?: 0L
+                ),
+                screenOnText = if (isCalculatingUsage) "0m" else (usageSummary?.formattedTotalScreenTime ?: "0m"),
+                cardTestTag = "app_usage_screen_time_battery_trend_card"
+            )
+        }
 
         // 4. Drain Category Filter Chips (All Drainers / Installed Apps / Background Drain / System)
         item {
@@ -558,12 +491,12 @@ fun AppUsageScreen(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = theme.secondaryAccent.copy(alpha = 0.22f),
-                            selectedLabelColor = theme.secondaryAccent,
+                            selectedContainerColor = theme.primaryAccent.copy(alpha = 0.20f),
+                            selectedLabelColor = theme.primaryAccent,
                             containerColor = theme.surface,
                             labelColor = theme.textSecondary
                         ),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier.testTag("drain_type_filter_${filter.name}")
                     )
                 }
@@ -580,7 +513,7 @@ fun AppUsageScreen(
                     .testTag("app_search_field"),
                 placeholder = {
                     Text(
-                        "Search apps or drain cause (e.g. Background, Gaming)…",
+                        "Search apps…",
                         style = MaterialTheme.typography.bodySmall,
                         color = theme.textMuted
                     )
@@ -592,7 +525,7 @@ fun AppUsageScreen(
                         tint = theme.textSecondary
                     )
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = theme.primaryAccent,
                     unfocusedBorderColor = theme.outline.copy(alpha = 0.4f),
@@ -605,7 +538,7 @@ fun AppUsageScreen(
             )
         }
 
-        // 6. Section Title: App Power Usage Breakdown (matching screenshot-2.jpg)
+        // 6. Section Title: App Power Usage Breakdown
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -613,7 +546,7 @@ fun AppUsageScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "App Power Usage Breakdown",
+                    text = "App Power Usage",
                     style = MaterialTheme.typography.titleMedium,
                     color = theme.textPrimary,
                     fontWeight = FontWeight.Bold
@@ -621,7 +554,8 @@ fun AppUsageScreen(
                 Text(
                     text = if (isCalculatingUsage) "Calculating…" else "${filteredItems.size} apps",
                     style = MaterialTheme.typography.labelSmall,
-                    color = theme.secondaryAccent
+                    color = theme.primaryAccent,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
@@ -762,7 +696,7 @@ private fun AppBatteryUsageRow(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                AppIconBox(drawable = item.icon)
+                AppIconBox(packageName = item.packageName, drawable = item.icon)
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -847,7 +781,7 @@ private fun AppDrainInspectorDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        AppIconBox(drawable = item.icon)
+                        AppIconBox(packageName = item.packageName, drawable = item.icon)
                         Column {
                             Text(
                                 text = item.appLabel,
@@ -1036,9 +970,12 @@ private fun InspectorStatBox(
 }
 
 @Composable
-private fun AppIconBox(drawable: Drawable?) {
+private fun AppIconBox(packageName: String, drawable: Drawable?) {
     val theme = LocalAppVisualTheme.current
-    val bitmap = remember(drawable) { drawable?.toBitmapOrNull() }
+    val context = LocalContext.current
+    val bitmap = remember(packageName, drawable) {
+        AppUsageManager.getOrLoadCompactIconBitmap(context, packageName, drawable)?.asImageBitmap()
+    }
 
     Box(
         modifier = Modifier
@@ -1061,19 +998,5 @@ private fun AppIconBox(drawable: Drawable?) {
                 modifier = Modifier.size(22.dp)
             )
         }
-    }
-}
-
-private fun Drawable.toBitmapOrNull(): ImageBitmap? {
-    return try {
-        val w = intrinsicWidth.coerceAtLeast(48)
-        val h = intrinsicHeight.coerceAtLeast(48)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bmp)
-        setBounds(0, 0, canvas.width, canvas.height)
-        draw(canvas)
-        bmp.asImageBitmap()
-    } catch (_: Throwable) {
-        null
     }
 }

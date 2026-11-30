@@ -4,25 +4,25 @@
 
 ---
 
-## 📱 App Screenshots
+## 📱 Real App Screenshots
 
 <p align="center">
-  <img src="screenshots/screenshot-1.jpg" alt="Battery Hub & Live Telemetry" width="260" />
-  <img src="screenshots/screenshot-2.jpg" alt="Power Drain Analyzer" width="260" />
-  <img src="screenshots/screenshot-3.jpg" alt="Battery Health & Calibration" width="260" />
+  <img src="screenshots/screenshot-1.jpg" alt="Power Drain & Deep Sleep Telemetry" width="260" />
+  <img src="screenshots/screenshot-2.jpg" alt="App Power Usage Breakdown" width="260" />
+  <img src="screenshots/screenshot-3.jpg" alt="Per-App Battery Drain Inspector" width="260" />
 </p>
 
-| Battery Hub & Live Telemetry | Power Drain Analyzer | Battery Health & Calibration |
+| Power Drain & Deep Sleep Telemetry | App Power Usage Breakdown | Per-App Battery Drain Inspector |
 | :---: | :---: | :---: |
-| ![Battery Hub & Live Telemetry](screenshots/screenshot-1.jpg) | ![Power Drain Analyzer](screenshots/screenshot-2.jpg) | ![Battery Health & Calibration](screenshots/screenshot-3.jpg) |
+| ![Power Drain & Deep Sleep Telemetry](screenshots/screenshot-1.jpg) | ![App Power Usage Breakdown](screenshots/screenshot-2.jpg) | ![Per-App Battery Drain Inspector](screenshots/screenshot-3.jpg) |
 
 ---
 
-## 📦 Pre-Built APK Download & Changelog (v1.3 • Build 4)
+## 📦 Pre-Built APK Download & Changelog (v2.0 • Build 11)
 
 Direct APK binary and changelog included in the repository:
-- [`assets/apk/battery-pulse-debug.apk`](assets/apk/battery-pulse-debug.apk) — **Latest v1.3 (Build 4) APK**
-- [`assets/CHANGELOG.md`](assets/CHANGELOG.md) & [`assets/apk/CHANGELOG.md`](assets/apk/CHANGELOG.md) — **Full Release Notes & Changelog**
+- [`assets/apk/battery-pulse-debug.apk`](assets/apk/battery-pulse-debug.apk) — **Latest v2.0 (Build 11) APK**
+- [`CHANGELOG.md`](CHANGELOG.md), [`assets/CHANGELOG.md`](assets/CHANGELOG.md) & [`assets/apk/CHANGELOG.md`](assets/apk/CHANGELOG.md) — **Full Release Notes & Changelog**
 
 ---
 

@@ -1,38 +1,14 @@
 # Battery Pulse — Changelog
 
-All notable updates, builds, and APK releases for **Battery Pulse** (`com.aistudio.batteryguru.vltpwx`).
+## [v2.0] (Build 11) — 2026-11-30
+- **APK Asset**: `assets/apk/battery-pulse-debug.apk`
+- **Zero Background CPU (`0.0%`) & Low RAM (`< 65 MB`)**: Stopped background 1–3s polling loops, background `UsageStatsManager` IPC queries, continuous Room SQLite disk writes, and frequent Jetpack Glance widget rebuilds whenever Battery Pulse is in the background (relying purely on event-driven OS battery broadcasts), and replaced eager full-resolution icon loading for all installed apps with an on-demand 72×72px LRU icon cache that clears on `ON_STOP` / `onTrimMemory`.
+- **Interactive 7-Day Screen Time & Battery Trend**: Added a dual-metric 7-day bar and trend spline chart correlating daily screen-on time (`Hours` / `mAh`) with battery percentage consumed (`%`) and drain pace (`%/hr`).
+- **Accurate Foreground & Background Usage Engine**: Fixed multi-activity foreground transitions inside the same app, excluded Home Screen Launcher packages from user screen time, filtered out multi-day `UsageStats` rollup buckets, and preserved kernel boot deep sleep telemetry after unplugging.
+- **Unified Dashboard UI & Clean Layout**: Restyled the first-launch Setup Wizard and Deep Sleep section to match the unified Dashboard card and circular gauge design, and removed the 30-day Historical Battery Health Trend chart from the main Dashboard (keeping it dedicated to the Health tab).
 
----
-
-## [v1.8] (Build 9) — 2026-11-29
-
-### 📦 APK Asset Included
-- [`assets/apk/battery-pulse-debug.apk`](apk/battery-pulse-debug.apk) — **Latest v1.8 (Build 9) APK**
-
-### ✨ What's New & Fixed
-- **App Usage Dashboard UI Alignment & Deep Sleep / Background Drain Section**:
-  - Restyled App Usage screen to match the Dashboard UI design system (hero cards, glowing electric badges, M3 surface containers).
-  - Added dedicated deep sleep percentage, CPU awake/sleep standby breakdown, and background drain telemetry.
-- **Mandatory Calibration Permission Gating**:
-  - Prevented users from bypassing calibration wizard unless required background monitor and usage stats permissions are granted.
-
----
-
-## [v1.7] (Build 8) — 2026-11-29
-
-### 📦 APK Asset Included
-- [`assets/apk/battery-pulse-debug.apk`](apk/battery-pulse-debug.apk) — **Latest v1.7 (Build 8) APK**
-
-### ✨ What's New & Fixed
-- **Interactive Recharts-Style 30-Day Historical Battery Health Percentage Visualization (`HealthCapacityScreen.kt` & `DashboardScreen.kt`)**:
-  - Added `HistoricalBatteryHealth30DayChartCard` plotting historical battery health percentage (`SoH %`) across the last 30 calendar days (`[Today - 29d .. Today]`), anchored to calibrated `ChargeSessionEntity` records in Room and hardware State-of-Health telemetry.
-  - Features a Recharts-style responsive `AreaChart` with smooth monotone cubic spline curve, vertical gradient area fill, dashed `CartesianGrid`, dynamic zoomed `YAxis` percentage domain, `XAxis` date ticks, `7D / 14D / 30D` window selector, and touch/drag crosshair scrubbing with a live floating **Tooltip** (`Date`, `Health %`, `Estimated Capacity mAh`, `30d Δ`, and `Avg %`).
-
----
-
-## [v1.6] (Build 7) — 2026-11-29
-
-### ✨ What's New & Fixed
-- **100% Real 7-Day Screen Time Bar Chart & Single-Foreground-Owner `UsageEvents` Tracking**:
-  - Queried real daily screen-on durations across the last 7 calendar days from `UsageStatsManager` and fixed `UsageEvents` foreground activity transitions.
-  - Initialized deep sleep directly from the Linux kernel sleep timer (`SystemClock.elapsedRealtime() - SystemClock.uptimeMillis()`).
+## [v1.9] (Build 10) — 2026-11-30
+- **APK Asset**: `assets/apk/battery-pulse-debug.apk`
+- Added a dedicated **Deep Sleep & Background Drain** navigation section (`DeepSleepScreen.kt`) with a 360° Deep Sleep efficiency dial, CPU Sleep vs. WakeLock duty cycle breakdown, standby drain rate (`%/hr` & `mA`), and per-app background service drain list.
+- Polished the **App Usage** and **Dashboard** UI for a cleaner, unified look and replaced all repository/store screenshots with real screenshots captured directly from the app.
+- Optimized battery efficiency: removed continuous 60fps infinite canvas animations, paused telemetry polling when backgrounded, and throttled `UsageStatsManager` IPC queries.

@@ -43,6 +43,10 @@ class BatteryMonitorService : Service() {
     private var adaptiveTickerJob: Job? = null
     private var lastAlertTimeMs: Long = 0L
     private var lastPostedNotificationSignature: String = ""
+    private var lastNotificationPostTimeMs: Long = 0L
+    private var lastWidgetSocPercent: Int = -1
+    private var lastWidgetIsCharging: Boolean = false
+    private var lastWidgetUpdateTimeMs: Long = 0L
 
     private val batteryBroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -120,7 +124,7 @@ class BatteryMonitorService : Service() {
 
         val initialSnapshot = repository.refreshLiveTelemetry(isScreenInteractive = isScreenInteractive)
         postTelemetryNotificationIfPermitted(initialSnapshot, force = true)
-        updateGlanceWidget()
+        updateGlanceWidgetIfNeeded(initialSnapshot, force = true)
         restartAdaptiveTickerIfNeeded(initialSnapshot.isCharging)
         return START_STICKY
     }
@@ -136,7 +140,19 @@ class BatteryMonitorService : Service() {
         }
     }
 
-    private fun updateGlanceWidget() {
+    private fun updateGlanceWidgetIfNeeded(
+        snapshot: LiveBatterySnapshot,
+        force: Boolean = false
+    ) {
+        val now = System.currentTimeMillis()
+        val socOrChargeChanged = snapshot.socPercent != lastWidgetSocPercent ||
+            snapshot.isCharging != lastWidgetIsCharging
+        if (!force && !socOrChargeChanged && (now - lastWidgetUpdateTimeMs) < 300_000L) {
+            return
+        }
+        lastWidgetSocPercent = snapshot.socPercent
+        lastWidgetIsCharging = snapshot.isCharging
+        lastWidgetUpdateTimeMs = now
         serviceScope.launch {
             try {
                 com.example.widget.BatteryPulseWidget().updateAll(this@BatteryMonitorService)
@@ -152,20 +168,41 @@ class BatteryMonitorService : Service() {
         if (!hasNotificationPermission()) return
         // Do not waste CPU/Binder rebuilding status bar notifications when screen is off
         if (!isScreenInteractive && !force) return
+        val settings = repository.cachedUserSettings
+        if (!settings.isNotificationsEnabled) {
+            if (lastPostedNotificationSignature.isNotEmpty()) {
+                lastPostedNotificationSignature = ""
+                try {
+                    notificationManager?.cancel(NOTIFICATION_ID_TELEMETRY)
+                } catch (_: Throwable) {
+                }
+            }
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        // When app is in the background, throttle status bar notification updates to at most once every 15s
+        // unless SoC or charging state changed.
+        val inForeground = repository.isAppInForeground.value
+        val minNotifIntervalMs = if (inForeground) 3_000L else 15_000L
+        val coarseCurrentBucket = if (inForeground) snapshot.currentNowMa / 25 else snapshot.currentNowMa / 80
+        val signature = "${snapshot.socPercent}_${coarseCurrentBucket}_${(snapshot.temperatureC * 2).toInt()}_${snapshot.isCharging}"
+        val socOrChargePrefix = "${snapshot.socPercent}_${snapshot.isCharging}"
+        val prevSocOrChargePrefix = lastPostedNotificationSignature.split('_').let {
+            if (it.size >= 4) "${it[0]}_${it[3]}" else ""
+        }
+        val criticalStateChanged = socOrChargePrefix != prevSocOrChargePrefix
+
+        if (!force && !criticalStateChanged) {
+            if (signature == lastPostedNotificationSignature || (now - lastNotificationPostTimeMs) < minNotifIntervalMs) {
+                return
+            }
+        }
+        lastPostedNotificationSignature = signature
+        lastNotificationPostTimeMs = now
+
         serviceScope.launch {
             try {
-                val settings = repository.userSettings.first()
-                if (!settings.isNotificationsEnabled) {
-                    lastPostedNotificationSignature = ""
-                    notificationManager?.cancel(NOTIFICATION_ID_TELEMETRY)
-                    return@launch
-                }
-                // Deduplicate notification updates when telemetry values haven't meaningfully changed
-                val signature = "${snapshot.socPercent}_${snapshot.currentNowMa / 15}_${(snapshot.temperatureC * 2).toInt()}_${snapshot.isCharging}"
-                if (!force && signature == lastPostedNotificationSignature) {
-                    return@launch
-                }
-                lastPostedNotificationSignature = signature
                 val notification = buildTelemetryNotification(snapshot)
                 notificationManager?.notify(NOTIFICATION_ID_TELEMETRY, notification)
             } catch (_: Throwable) {
@@ -175,22 +212,27 @@ class BatteryMonitorService : Service() {
 
     private fun restartAdaptiveTickerIfNeeded(isCharging: Boolean) {
         adaptiveTickerJob?.cancel()
-        // When screen is OFF and phone is discharging on battery, do NOT poll in a fast loop!
-        // Rely on OS broadcasts (ACTION_BATTERY_CHANGED / ACTION_SCREEN_ON) for near-zero battery consumption.
-        if (!isScreenInteractive && !isCharging) {
+        adaptiveTickerJob = null
+        // Zero-CPU Background Architecture:
+        // When discharging on battery, do NOT run a background polling loop in BatteryMonitorService!
+        // BatteryGuruViewModel polls while the app UI is open in the foreground, and OS kernel broadcasts
+        // (ACTION_BATTERY_CHANGED / ACTION_POWER_CONNECTED / ACTION_SCREEN_ON) push updates in the background with 0.0% CPU.
+        if (!isCharging) {
             return
         }
         adaptiveTickerJob = serviceScope.launch {
             while (isActive) {
-                val settings = repository.userSettings.first()
-                val refreshSec = settings.refreshIntervalSeconds.coerceIn(1, 60)
-                val intervalMs = if (isScreenInteractive) {
-                    refreshSec * 1000L
+                val refreshSec = repository.cachedUserSettings.refreshIntervalSeconds.coerceIn(1, 60)
+                // While charging in background, sample every 30s to integrate charge calibration with near-zero CPU
+                val intervalMs = if (repository.isAppInForeground.value && isScreenInteractive) {
+                    maxOf(refreshSec * 1000L, 10_000L)
                 } else {
-                    // Screen off while charging: sample every 15s to track charge calibration with minimal CPU
-                    maxOf(refreshSec * 3 * 1000L, 15_000L)
+                    30_000L
                 }
                 delay(intervalMs)
+                if (!repository.liveSnapshot.value.isCharging) {
+                    break
+                }
                 val snapshot = repository.refreshLiveTelemetry(isScreenInteractive = isScreenInteractive)
                 updateNotificationAndCheckAlerts(snapshot)
             }
@@ -201,30 +243,28 @@ class BatteryMonitorService : Service() {
         snapshot: LiveBatterySnapshot,
         forceNotification: Boolean = false
     ) {
-        serviceScope.launch {
-            try {
-                postTelemetryNotificationIfPermitted(snapshot, force = forceNotification)
-                updateGlanceWidget()
+        try {
+            postTelemetryNotificationIfPermitted(snapshot, force = forceNotification)
+            updateGlanceWidgetIfNeeded(snapshot, force = forceNotification)
 
-                val settings = repository.userSettings.first()
-                val now = System.currentTimeMillis()
-                if (now - lastAlertTimeMs > 180_000L) {
-                    if (snapshot.temperatureC >= settings.thermalAlertThresholdC) {
-                        lastAlertTimeMs = now
-                        postProtectionAlert(
-                            title = "High Battery Temp (${String.format(Locale.US, "%.1f°C", snapshot.temperatureC)})",
-                            body = "Thermal threshold (${settings.thermalAlertThresholdC.roundToInt()}°C) exceeded. Unplug charger or cool device to prevent Li-ion wear."
-                        )
-                    } else if (snapshot.isCharging && snapshot.socPercent >= settings.chargeLimitAlertPercent) {
-                        lastAlertTimeMs = now
-                        postProtectionAlert(
-                            title = "Charge Target Reached (${snapshot.socPercent}%)",
-                            body = "Unplugging near ${settings.chargeLimitAlertPercent}% minimizes high-voltage cathode stress and extends cycle life."
-                        )
-                    }
+            val settings = repository.cachedUserSettings
+            val now = System.currentTimeMillis()
+            if (now - lastAlertTimeMs > 180_000L) {
+                if (snapshot.temperatureC >= settings.thermalAlertThresholdC) {
+                    lastAlertTimeMs = now
+                    postProtectionAlert(
+                        title = "High Battery Temp (${String.format(Locale.US, "%.1f°C", snapshot.temperatureC)})",
+                        body = "Thermal threshold (${settings.thermalAlertThresholdC.roundToInt()}°C) exceeded. Unplug charger or cool device to prevent Li-ion wear."
+                    )
+                } else if (snapshot.isCharging && snapshot.socPercent >= settings.chargeLimitAlertPercent) {
+                    lastAlertTimeMs = now
+                    postProtectionAlert(
+                        title = "Charge Target Reached (${snapshot.socPercent}%)",
+                        body = "Unplugging near ${settings.chargeLimitAlertPercent}% minimizes high-voltage cathode stress and extends cycle life."
+                    )
                 }
-            } catch (_: Throwable) {
             }
+        } catch (_: Throwable) {
         }
     }
 
