@@ -84,11 +84,10 @@ class ExampleRobolectricTest {
             .performScrollToNode(androidx.compose.ui.test.hasTestTag("dashboard_health_card"))
         composeTestRule.onNodeWithTag("dashboard_health_card").assertIsDisplayed()
 
-        // Verify Deep Sleep & Standby section and Screen Time Battery Trend card
+        // Verify Deep Sleep & Standby section on Dashboard
         composeTestRule.onNodeWithTag("dashboard_lazy_column")
             .performScrollToNode(androidx.compose.ui.test.hasTestTag("deep_sleep_standby_card"))
         composeTestRule.onNodeWithTag("deep_sleep_standby_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("screen_time_battery_trend_card").assertExists()
         println("TEST_2_DASHBOARD_WATTS_HEALTH_BAR_DEEP_SLEEP_PASSED")
     }
 

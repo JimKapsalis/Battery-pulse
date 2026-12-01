@@ -58,7 +58,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Modern hexagonal Battery Pulse brand crest logo.
+ * Neon Eco Battery brand crest logo using the custom neon battery & leaf icon.
  */
 @Composable
 fun BatteryGuruCrestLogo(
@@ -66,72 +66,14 @@ fun BatteryGuruCrestLogo(
     size: Dp = 38.dp,
     isAnimated: Boolean = true
 ) {
-    val theme = LocalAppVisualTheme.current
-    val glowAlpha = 0.65f
-
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        if (w <= 4f || h <= 4f) return@Canvas
-        val cx = w / 2f
-        val cy = h / 2f
-        val radius = (minOf(w, h) / 2f) * 0.88f
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    theme.primaryAccent.copy(alpha = if (isAnimated) glowAlpha * 0.25f else 0.15f),
-                    Color.Transparent
-                ),
-                center = Offset(cx, cy),
-                radius = radius * 1.25f
-            ),
-            radius = radius * 1.25f,
-            center = Offset(cx, cy)
-        )
-
-        val hexPath = Path().apply {
-            for (i in 0 until 6) {
-                val angleRad = (60.0 * i - 90.0) * (PI / 180.0)
-                val px = cx + (radius * cos(angleRad)).toFloat()
-                val py = cy + (radius * sin(angleRad)).toFloat()
-                if (i == 0) moveTo(px, py) else lineTo(px, py)
-            }
-            close()
-        }
-
-        drawPath(
-            path = hexPath,
-            color = theme.surface
-        )
-
-        drawPath(
-            path = hexPath,
-            brush = Brush.linearGradient(
-                colors = listOf(theme.primaryAccent, theme.secondaryAccent),
-                start = Offset(0f, 0f),
-                end = Offset(w, h)
-            ),
-            style = Stroke(width = w * 0.07f, join = StrokeJoin.Round)
-        )
-
-        val boltPath = Path().apply {
-            moveTo(cx + radius * 0.08f, cy - radius * 0.50f)
-            lineTo(cx - radius * 0.28f, cy + radius * 0.04f)
-            lineTo(cx + radius * 0.02f, cy + radius * 0.04f)
-            lineTo(cx - radius * 0.10f, cy + radius * 0.50f)
-            lineTo(cx + radius * 0.30f, cy - radius * 0.06f)
-            lineTo(cx + radius * 0.0f, cy - radius * 0.06f)
-            close()
-        }
-
-        drawPath(
-            path = boltPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(theme.primaryAccent, theme.secondaryAccent)
-            )
-        )
-    }
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.neon_eco_battery_logo),
+        contentDescription = "Battery Pulse Logo",
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.24f))
+    )
 }
 
 /**

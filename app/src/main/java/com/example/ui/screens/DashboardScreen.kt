@@ -165,7 +165,7 @@ fun DashboardScreen(
                     colors = CardDefaults.cardColors(containerColor = theme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
                 ) {
                     Column(
                         modifier = Modifier
@@ -222,7 +222,7 @@ fun DashboardScreen(
                         colors = CardDefaults.cardColors(containerColor = theme.surface),
                         modifier = Modifier
                             .weight(1f)
-                            .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
                             .clickable { onNavigateToHealth() }
                             .testTag("dashboard_health_card")
                     ) {
@@ -302,7 +302,7 @@ fun DashboardScreen(
                         colors = CardDefaults.cardColors(containerColor = theme.surface),
                         modifier = Modifier
                             .weight(1f)
-                            .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
                             .clickable { selectedTrendMetric = TelemetryMetricType.TEMPERATURE }
                             .testTag("tile_telemetry_temp")
                     ) {
@@ -374,7 +374,7 @@ fun DashboardScreen(
                         colors = CardDefaults.cardColors(containerColor = theme.surface),
                         modifier = Modifier
                             .weight(1f)
-                            .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
                             .clickable { selectedTrendMetric = TelemetryMetricType.VOLTAGE }
                             .testTag("tile_telemetry_voltage")
                     ) {
@@ -417,7 +417,7 @@ fun DashboardScreen(
                         colors = CardDefaults.cardColors(containerColor = theme.surface),
                         modifier = Modifier
                             .weight(1f)
-                            .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
                             .clickable { selectedTrendMetric = TelemetryMetricType.WATTS }
                             .testTag("tile_telemetry_watts")
                     ) {
@@ -473,7 +473,7 @@ fun DashboardScreen(
                     colors = CardDefaults.cardColors(containerColor = theme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
                         .clickable { onNavigateToHealth() }
                 ) {
                     Column(
@@ -533,7 +533,7 @@ fun DashboardScreen(
                 colors = CardDefaults.cardColors(containerColor = theme.surface),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                    .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
                     .clickable { selectedTrendMetric = TelemetryMetricType.CURRENT }
                     .testTag("tile_telemetry_current")
             ) {
@@ -871,14 +871,41 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
     val screenOffText = formatRealDuration(snap.realBackgroundTimeMs)
     val usedPercent = snap.usedPercentSinceLastCharge.coerceIn(0, 100)
 
+    val designCap = uiState.settings.designCapacityMah.coerceAtLeast(2000)
+
+    // Reconcile SOT vs Screen-Off % lost using effectiveScreenOnMs (including UsageStats SOT) so it is 100% consistent
+    val sotHours = effectiveScreenOnMs / 3_600_000f
+    val bgHours = snap.realBackgroundTimeMs / 3_600_000f
     val screenOnDrainPctPerHr = if (snap.dischargeDrainPercentPerHour > 0.1f) {
         snap.dischargeDrainPercentPerHour
     } else {
-        val liveDrainRate = (kotlin.math.abs(snap.currentNowMa).toFloat() / uiState.settings.designCapacityMah.coerceAtLeast(1500).toFloat()) * 100f
-        liveDrainRate.coerceIn(1.0f, 35.0f)
+        val liveDrainRate = (kotlin.math.abs(snap.currentNowMa).toFloat() / designCap.toFloat()) * 100f
+        liveDrainRate.coerceIn(4.0f, 32.0f)
     }
+    val screenOffDrainPctPerHr = snap.standbyDrainPercentPerHour.coerceIn(0.20f, 3.20f)
 
-    val screenOffDrainPctPerHr = snap.standbyDrainPercentPerHour.coerceAtLeast(0f)
+    val rawSotPctEst = sotHours * screenOnDrainPctPerHr
+    val rawBgPctEst = bgHours * screenOffDrainPctPerHr
+    val rawSumPct = (rawSotPctEst + rawBgPctEst).coerceAtLeast(0.01f)
+
+    val sotShare = when {
+        effectiveScreenOnMs <= 0L -> 0f
+        snap.realBackgroundTimeMs <= 0L -> 1f
+        else -> (rawSotPctEst / rawSumPct).coerceIn(0.05f, 0.96f)
+    }
+    val bgShare = (1f - sotShare).coerceIn(0f, 1f)
+
+    val sotLostPct = usedPercent * sotShare
+    val bgLostPct = usedPercent * bgShare
+    val sotLostMah = ((sotLostPct / 100f) * designCap).roundToInt()
+    val bgLostMah = ((bgLostPct / 100f) * designCap).roundToInt()
+    val totalLostMah = ((usedPercent / 100f) * designCap).roundToInt()
+
+    fun formatLostPct(pct: Float): String {
+        return if (pct <= 0.05f) "0%"
+        else if (pct < 10f && (pct - pct.toInt()) >= 0.1f) String.format(Locale.US, "-%.1f%%", pct)
+        else String.format(Locale.US, "-%.0f%%", pct)
+    }
 
     Column(
         modifier = Modifier
@@ -886,13 +913,13 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
             .testTag("deep_sleep_standby_card"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. "Since last charge" Card (matching Screenshot 4: Screen On | Screen Off | Used)
+        // 1. "Since last charge" Card showing Time AND Exact % + mAh Lost during Screen On (SOT) vs. Screen Off (Deep Sleep)
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = theme.surface),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
         ) {
             Column(
                 modifier = Modifier
@@ -923,8 +950,160 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
                         )
                     }
                     Text(
-                        text = snap.sessionResetReason,
+                        text = "${snap.sessionResetReason} · -$usedPercent% ($totalLostMah mAh)",
                         style = MaterialTheme.typography.labelSmall,
+                        color = theme.secondaryAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Screen On (SOT) Column with % Lost
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(theme.surfaceElevated.copy(alpha = 0.65f))
+                            .padding(vertical = 10.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = screenOnText,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${formatLostPct(sotLostPct)} ($sotLostMah mAh)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = Color(0xFFEF5350),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Screen On (SOT)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+
+                    // Screen Off / Deep Sleep Column with % Lost
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(theme.surfaceElevated.copy(alpha = 0.65f))
+                            .padding(vertical = 10.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = screenOffText,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${formatLostPct(bgLostPct)} ($bgLostMah mAh)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.secondaryAccent,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Deep Sleep / Off",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+
+                    // Total Battery Lost Column
+                    Column(
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(theme.surfaceElevated.copy(alpha = 0.65f))
+                            .padding(vertical = 10.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = if (usedPercent > 0) "-$usedPercent%" else "0%",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "$totalLostMah mAh",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Total Lost",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. "Drain Rate & Deep Sleep" Card showing %/hr AND exact % lost underneath
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = theme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.TrendingDown,
+                            contentDescription = null,
+                            tint = theme.primaryAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Drain Rate & Deep Sleep",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = theme.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "~${snap.standbyDrainMa} mA standby",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = JetBrainsMonoFontFamily,
                         color = theme.textSecondary
                     )
                 }
@@ -937,109 +1116,7 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
                     Column(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = screenOnText,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = theme.primaryAccent,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "Screen On",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = theme.textSecondary
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = screenOffText,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = theme.primaryAccent,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "Screen Off",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = theme.textSecondary
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "$usedPercent%",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = theme.primaryAccent,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "Used",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = theme.textSecondary
-                        )
-                    }
-                }
-            }
-        }
-
-        // 2. "Screen Time & Battery Trend" 7-Day Interactive Dual-Metric Chart Card
-        ScreenTimeBatteryTrendCard(
-            uiState = uiState,
-            effectiveScreenOnMs = effectiveScreenOnMs,
-            screenOnText = screenOnText,
-            cardTestTag = "screen_time_battery_trend_card"
-        )
-
-        // 3. "Drain Rate & Background Deep Sleep" Card (matching Screenshot 4: Screen On %/hr | Screen Off %/hr | Deep Sleep)
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = theme.surface),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.TrendingDown,
-                        contentDescription = null,
-                        tint = theme.primaryAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Drain Rate & Deep Sleep",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = theme.textPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
                             text = String.format(Locale.US, "%.1f%%/hr", screenOnDrainPctPerHr),
@@ -1048,6 +1125,13 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
+                            text = "Lost ${formatLostPct(sotLostPct)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = Color(0xFFEF5350),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
                             text = "Screen On",
                             style = MaterialTheme.typography.bodySmall,
                             color = theme.textSecondary
@@ -1057,13 +1141,20 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
                     Column(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = String.format(Locale.US, "%.1f%%/hr", screenOffDrainPctPerHr),
+                            text = String.format(Locale.US, "%.2f%%/hr", screenOffDrainPctPerHr),
                             style = MaterialTheme.typography.titleLarge,
                             color = theme.textPrimary,
                             fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Lost ${formatLostPct(bgLostPct)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.secondaryAccent,
+                            fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "Screen Off",
@@ -1075,7 +1166,7 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
                     Column(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         val deepSleepDisplay = if (hasStandby) {
                             String.format(Locale.US, "%.0f%%", deepSleepPct)
@@ -1087,6 +1178,13 @@ private fun DeepSleepStandbyCard(uiState: BatteryGuruUiState) {
                             style = MaterialTheme.typography.titleLarge,
                             color = theme.primaryAccent,
                             fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = formatRealDuration(snap.deepSleepTimeMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "Deep Sleep",

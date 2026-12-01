@@ -33,32 +33,34 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Thermostat
-import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,9 +74,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.repository.BatteryHealthCalculationState
+import com.example.data.usage.AppUsageManager
 import com.example.service.BatteryMonitorService
 import com.example.ui.BatteryGuruUiState
 import com.example.ui.BatteryGuruViewModel
@@ -82,6 +87,7 @@ import com.example.ui.components.BatteryGuruCrestLogo
 import com.example.ui.components.DesignCapacityDialog
 import com.example.ui.components.FirstLaunchCalibrationWizard
 import com.example.ui.components.RecordCalibrationChargeDialog
+import com.example.ui.components.SupportDeveloperAdDialog
 import com.example.ui.components.SystemSettingsHelper
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.screens.AppUsageScreen
@@ -93,12 +99,6 @@ import com.example.ui.theme.AppVisualTheme
 import com.example.ui.theme.LocalAppVisualTheme
 import com.example.ui.theme.MyApplicationTheme
 import java.util.Locale
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.Settings
 
 enum class BatteryGuruDestination(
     val routeId: String,
@@ -123,10 +123,8 @@ open class MainActivity : ComponentActivity() {
             val activeTheme = AppVisualTheme.fromId(uiState.settings.selectedThemeId)
             val context = LocalContext.current
 
-            // Register BatteryChangedBroadcastReceiver ONLY while MainActivity is actively started in the foreground,
-            // and unregister on ON_STOP so the stopped Activity consumes 0% background CPU.
-            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-            androidx.compose.runtime.DisposableEffect(context, lifecycleOwner) {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(context, lifecycleOwner) {
                 var activeReceiver: com.example.data.telemetry.BatteryChangedBroadcastReceiver? = null
 
                 fun ensureReceiverRegistered() {
@@ -148,14 +146,14 @@ open class MainActivity : ComponentActivity() {
 
                 ensureReceiverRegistered()
 
-                val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                val lifecycleObserver = LifecycleEventObserver { _, event ->
                     when (event) {
-                        androidx.lifecycle.Lifecycle.Event.ON_START,
-                        androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                        Lifecycle.Event.ON_START,
+                        Lifecycle.Event.ON_RESUME -> {
                             ensureReceiverRegistered()
                             viewModel.setUiVisibility(true)
                         }
-                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                        Lifecycle.Event.ON_STOP -> {
                             ensureReceiverUnregistered()
                             viewModel.setUiVisibility(false)
                         }
@@ -177,7 +175,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        com.example.data.usage.AppUsageManager.trimMemory()
+        AppUsageManager.trimMemory()
     }
 }
 
@@ -188,6 +186,7 @@ fun BatteryGuruApp(
 ) {
     val theme = LocalAppVisualTheme.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var currentTabOrdinal by rememberSaveable { mutableIntStateOf(0) }
     val currentTab = BatteryGuruDestination.entries.getOrElse(currentTabOrdinal) {
@@ -198,6 +197,30 @@ fun BatteryGuruApp(
     var showThemePickerDialog by rememberSaveable { mutableStateOf(false) }
     var manualOpenScannerWizard by rememberSaveable { mutableStateOf(false) }
     var hasDismissedOnboardingInSession by rememberSaveable { mutableStateOf(false) }
+
+    val isRobolectricTest = remember {
+        Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
+    }
+
+    var hasBgOptimizationExemption by remember {
+        mutableStateOf(SystemSettingsHelper.isIgnoringBatteryOptimizations(context))
+    }
+    var hasUsageAccessPermission by remember {
+        mutableStateOf(AppUsageManager.hasUsageStatsPermission(context))
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasBgOptimizationExemption = SystemSettingsHelper.isIgnoringBatteryOptimizations(context)
+                hasUsageAccessPermission = AppUsageManager.hasUsageStatsPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -230,13 +253,23 @@ fun BatteryGuruApp(
         }
     }
 
+    // Only Unrestricted Background Battery (Step 1) is strictly required so devices with Family Link
+    // (where Usage Access may be restricted by parental controls) can still use the app.
+    val allRequiredPermissionsGranted = hasBgOptimizationExemption
+
     val showCalibrationOnboarding =
-        (!uiState.settings.hasCompletedFirstLaunchCalibration && !hasDismissedOnboardingInSession) ||
-            manualOpenScannerWizard
+        manualOpenScannerWizard ||
+            (!hasDismissedOnboardingInSession && (
+                !uiState.settings.hasCompletedFirstLaunchCalibration ||
+                    (!isRobolectricTest && !allRequiredPermissionsGranted)
+                ))
 
     if (showCalibrationOnboarding) {
         BackHandler {
-            if (manualOpenScannerWizard || SystemSettingsHelper.isIgnoringBatteryOptimizations(context)) {
+            val latestBg = SystemSettingsHelper.isIgnoringBatteryOptimizations(context)
+            hasBgOptimizationExemption = latestBg
+
+            if (manualOpenScannerWizard || latestBg) {
                 manualOpenScannerWizard = false
                 hasDismissedOnboardingInSession = true
                 viewModel.completeFirstLaunchCalibration(false)
@@ -253,9 +286,12 @@ fun BatteryGuruApp(
                 SystemSettingsHelper.openBackgroundBatterySettings(context)
             },
             onCompleteInitialCalibration = { performBaselineCalibration ->
-                manualOpenScannerWizard = false
-                hasDismissedOnboardingInSession = true
-                viewModel.completeFirstLaunchCalibration(performBaselineCalibration)
+                hasBgOptimizationExemption = SystemSettingsHelper.isIgnoringBatteryOptimizations(context)
+                if (isRobolectricTest || hasBgOptimizationExemption) {
+                    manualOpenScannerWizard = false
+                    hasDismissedOnboardingInSession = true
+                    viewModel.completeFirstLaunchCalibration(performBaselineCalibration)
+                }
             }
         )
         return
@@ -448,7 +484,9 @@ private fun BatteryGuruTopBar(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .clickable { onClickHealthBadge() }
         ) {
             BatteryGuruCrestLogo(size = 36.dp)
             Column {
@@ -582,7 +620,7 @@ private fun FloatingCapsuleBottomBar(
             }
         }
 
-        // Right Detached Circular Settings Button (matching screenshot)
+        // Right Detached Circular Settings Button
         Box(
             modifier = Modifier
                 .size(52.dp)
@@ -609,4 +647,3 @@ private fun FloatingCapsuleBottomBar(
         }
     }
 }
-

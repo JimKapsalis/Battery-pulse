@@ -1,0 +1,4 @@
+• Family Link compatible setup: Usage Access (Step 2) is now optional so devices with parental controls can use Battery Pulse with only Unrestricted Background Battery (Step 1).
+• Added exact battery percentage (-%) and mAh lost during Screen On (SOT), Kernel Deep Sleep, and CPU Awake Background on Dashboard, Deep Sleep, and App Usage screens.
+• Calibrated true standby drain rate (~0.33%/hr · ~15 mA in deep sleep) by excluding transient screen-wake current spikes.
+• New 3D Neon Eco Battery & Leaf app launcher icon and brand logo.

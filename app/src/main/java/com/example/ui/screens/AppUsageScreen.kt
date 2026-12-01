@@ -245,116 +245,110 @@ fun AppUsageScreen(
             }
         }
 
-        // 2. Top Info Banner matching Screenshot 3 ("Shows battery drain (mAh) and usage time while each app was in the foreground.")
+        // 2. Clean Time Range Segmented Selector + Refresh Button
         item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = theme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(theme.surface)
+                        .border(1.dp, theme.outline.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .border(1.5.dp, theme.textSecondary, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "i",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = theme.textSecondary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Text(
-                        text = "Shows battery drain (mAh) and usage time while each app was in the foreground.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = theme.textSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(theme.surfaceElevated)
-                            .testTag("refresh_app_usage_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = "Refresh App Drain",
-                            tint = theme.primaryAccent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3. Segmented Time Range Pill Selector (matching Screenshot 3: ✓ 24h | 7 days | Today)
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(50))
-                    .background(theme.surface)
-                    .border(1.dp, theme.outline.copy(alpha = 0.55f), RoundedCornerShape(50))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                UsageTimeRange.entries.forEach { range ->
-                    val isSelected = uiState.selectedUsageRange == range
-                    val shortTitle = when (range) {
-                        UsageTimeRange.TODAY -> "Today"
-                        UsageTimeRange.LAST_24_HOURS -> "24h"
-                        UsageTimeRange.LAST_7_DAYS -> "7 days"
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                if (isSelected) theme.primaryAccent.copy(alpha = 0.22f)
-                                else Color.Transparent
+                    UsageTimeRange.entries.forEach { range ->
+                        val isSelected = uiState.selectedUsageRange == range
+                        val shortTitle = when (range) {
+                            UsageTimeRange.TODAY -> "Today"
+                            UsageTimeRange.LAST_24_HOURS -> "24h"
+                            UsageTimeRange.LAST_7_DAYS -> "7 days"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(
+                                    if (isSelected) theme.primaryAccent.copy(alpha = 0.18f)
+                                    else Color.Transparent
+                                )
+                                .clickable { onSelectRange(range) }
+                                .padding(vertical = 8.dp)
+                                .testTag("usage_filter_${range.name}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = shortTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isSelected) theme.primaryAccent else theme.textSecondary,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                             )
-                            .clickable { onSelectRange(range) }
-                            .padding(vertical = 10.dp)
-                            .testTag("usage_filter_${range.name}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (isSelected) "✓  $shortTitle" else shortTitle,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSelected) theme.primaryAccent else theme.textPrimary,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                        )
+                        }
                     }
+                }
+
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(theme.surface)
+                        .border(1.dp, theme.outline.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                        .testTag("refresh_app_usage_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = "Refresh App Drain",
+                        tint = theme.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
 
-        // 3.5. Dashboard-Style App Usage Overview Row (Total Drain mAh, Total Active Time, and Quick Link to Deep Sleep Section)
+        // 3.5. Dashboard-Style App Usage Overview Row (Total Drain mAh & % Lost during SOT vs Deep Sleep Section)
         item {
+            val snap = uiState.liveSnapshot
+            val designCap = uiState.settings.designCapacityMah.coerceAtLeast(2000)
+            val usageTodayBarMs = usageSummary?.weeklyScreenTimeBars?.lastOrNull()?.screenTimeMs ?: 0L
+            val effectiveScreenOnMs = if (usageTodayBarMs > 0L) usageTodayBarMs else snap.realScreenOnTimeMs
+            val usedPercent = snap.usedPercentSinceLastCharge.coerceIn(0, 100)
+
+            val sotHours = effectiveScreenOnMs / 3_600_000f
+            val bgHours = snap.realBackgroundTimeMs / 3_600_000f
+            val screenOnDrainPctPerHr = if (snap.dischargeDrainPercentPerHour > 0.1f) {
+                snap.dischargeDrainPercentPerHour
+            } else {
+                ((kotlin.math.abs(snap.currentNowMa).toFloat() / designCap.toFloat()) * 100f).coerceIn(4.0f, 32.0f)
+            }
+            val screenOffDrainPctPerHr = snap.standbyDrainPercentPerHour.coerceIn(0.20f, 3.20f)
+            val rawSotPctEst = sotHours * screenOnDrainPctPerHr
+            val rawBgPctEst = bgHours * screenOffDrainPctPerHr
+            val rawSumPct = (rawSotPctEst + rawBgPctEst).coerceAtLeast(0.01f)
+            val sotShare = when {
+                effectiveScreenOnMs <= 0L -> 0f
+                snap.realBackgroundTimeMs <= 0L -> 1f
+                else -> (rawSotPctEst / rawSumPct).coerceIn(0.05f, 0.96f)
+            }
+            val bgShare = (1f - sotShare).coerceIn(0f, 1f)
+            val sotLostPct = usedPercent * sotShare
+            val bgLostPct = usedPercent * bgShare
+
             val totalDrainText = if (isCalculatingUsage) {
                 "0.0 mAh"
             } else {
-                String.format(Locale.US, "%.1f mAh", usageSummary?.totalEstimatedDrainMah ?: 0f)
+                String.format(Locale.US, "-%.1f%% · %.0f mAh", sotLostPct, usageSummary?.totalEstimatedDrainMah ?: 0f)
             }
             val totalScreenText = if (isCalculatingUsage) {
                 "0m"
             } else {
                 usageSummary?.formattedTotalScreenTime ?: "0m"
             }
-            val deepSleepPct = uiState.liveSnapshot.deepSleepPercent.coerceIn(0f, 100f)
+            val deepSleepPct = snap.deepSleepPercent.coerceIn(0f, 100f)
 
             Row(
                 modifier = Modifier
@@ -362,13 +356,13 @@ fun AppUsageScreen(
                     .testTag("app_usage_deep_sleep_bg_drain_card"),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Active App Drain Card
+                // Active App Drain (SOT % Lost) Card
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = theme.surface),
                     modifier = Modifier
                         .weight(1f)
-                        .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .border(1.dp, theme.outline.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
                 ) {
                     Column(
                         modifier = Modifier
@@ -387,7 +381,7 @@ fun AppUsageScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Total App Drain",
+                                text = "SOT Battery Lost",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = theme.textPrimary,
                                 fontWeight = FontWeight.Bold
@@ -395,25 +389,26 @@ fun AppUsageScreen(
                         }
                         Text(
                             text = totalDrainText,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = JetBrainsMonoFontFamily,
                             color = theme.primaryAccent,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "$totalScreenText foreground usage",
+                            text = "$totalScreenText active screen time",
                             style = MaterialTheme.typography.bodySmall,
                             color = theme.textSecondary
                         )
                     }
                 }
 
-                // Deep Sleep & Standby Quick Summary Card
+                // Deep Sleep & Standby % Lost Quick Summary Card
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = theme.surface),
                     modifier = Modifier
                         .weight(1f)
-                        .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .border(1.dp, theme.outline.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
                         .clickable { onNavigateToDeepSleep() }
                 ) {
                     Column(
@@ -433,20 +428,21 @@ fun AppUsageScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Deep Sleep",
+                                text = "Deep Sleep Lost",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = theme.textPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Text(
-                            text = String.format(Locale.US, "%.0f%%", deepSleepPct),
-                            style = MaterialTheme.typography.titleLarge,
+                            text = String.format(Locale.US, "-%.1f%% · %.0f%% sleep", bgLostPct, deepSleepPct),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = JetBrainsMonoFontFamily,
                             color = theme.secondaryAccent,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "Tap to open Deep Sleep section ›",
+                            text = "${String.format(Locale.US, "%.2f%%/hr", screenOffDrainPctPerHr)} standby drain ›",
                             style = MaterialTheme.typography.bodySmall,
                             color = theme.textSecondary,
                             maxLines = 1,
