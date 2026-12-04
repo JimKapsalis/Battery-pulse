@@ -148,6 +148,27 @@ class HardwareBatteryReader(private val context: Context) {
     private var cachedDesignCapacityMah: Int = 0
     private var lastSavedSessionElapsedMs: Long = 0L
 
+    @Volatile
+    private var isAutoResetEnabled: Boolean = true
+
+    fun setAutoResetEnabled(enabled: Boolean) {
+        isAutoResetEnabled = enabled
+    }
+
+    @Synchronized
+    fun manualResetSessionNow(reason: String = "Since Auto-Reset") {
+        val nowElapsed = try { SystemClock.elapsedRealtime() } catch (_: Throwable) { System.currentTimeMillis() }
+        val rawUptime = try { SystemClock.uptimeMillis() } catch (_: Throwable) { nowElapsed }
+        val kernelDeepSleep = (nowElapsed - rawUptime).coerceAtLeast(0L)
+        resetSessionInternal(
+            nowElapsedMs = nowElapsed,
+            kernelDeepSleepMs = kernelDeepSleep,
+            isChargingNow = wasChargingLastTick,
+            reason = reason,
+            currentSocPercent = lastObservedSocPercent
+        )
+    }
+
     // Real session accumulators (auto-reset on charger unplug, full charge, or midnight rollover)
     private var sessionInitialized: Boolean = false
     private var lastTickElapsedMs: Long = 0L
@@ -504,7 +525,9 @@ class HardwareBatteryReader(private val context: Context) {
                 ensureSessionLoaded(rawElapsedMs, currentKernelDeepSleepMs, isCharging, socPercent)
 
                 val currentDay = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
-                if ((wasChargingLastTick && !isCharging) || isFull || (lastSessionDayOfYear != -1 && currentDay != lastSessionDayOfYear)) {
+                if (isAutoResetEnabled &&
+                    ((wasChargingLastTick && !isCharging) || isFull || (lastSessionDayOfYear != -1 && currentDay != lastSessionDayOfYear))
+                ) {
                     val reason = when {
                         wasChargingLastTick && !isCharging -> "Since Unplugged"
                         isFull -> "Since Full Charge"
@@ -518,6 +541,7 @@ class HardwareBatteryReader(private val context: Context) {
                         currentSocPercent = socPercent
                     )
                     com.example.data.usage.AppUsageManager.onSessionAutoReset()
+                    com.example.data.usage.AppUsageManager.trimMemory()
                 }
                 wasChargingLastTick = isCharging
 

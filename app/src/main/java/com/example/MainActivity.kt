@@ -24,18 +24,20 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
@@ -87,7 +89,6 @@ import com.example.ui.components.BatteryGuruCrestLogo
 import com.example.ui.components.DesignCapacityDialog
 import com.example.ui.components.FirstLaunchCalibrationWizard
 import com.example.ui.components.RecordCalibrationChargeDialog
-import com.example.ui.components.SupportDeveloperAdDialog
 import com.example.ui.components.SystemSettingsHelper
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.screens.AppUsageScreen
@@ -96,8 +97,10 @@ import com.example.ui.screens.DeepSleepScreen
 import com.example.ui.screens.HealthCapacityScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.AppVisualTheme
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAppVisualTheme
 import com.example.ui.theme.MyApplicationTheme
+import androidx.compose.material3.HorizontalDivider
 import java.util.Locale
 
 enum class BatteryGuruDestination(
@@ -292,7 +295,9 @@ fun BatteryGuruApp(
                     hasDismissedOnboardingInSession = true
                     viewModel.completeFirstLaunchCalibration(performBaselineCalibration)
                 }
-            }
+            },
+            isBackgroundAutoResetEnabled = uiState.settings.isBackgroundAutoResetEnabled,
+            onToggleBackgroundAutoReset = { viewModel.toggleBackgroundAutoReset(it) }
         )
         return
     }
@@ -452,7 +457,9 @@ fun BatteryGuruApp(
                             onSelectBenchMode = { viewModel.selectBenchMode(it) },
                             onOpenHardwareScannerWizard = { manualOpenScannerWizard = true },
                             onOpenDesignCapacityDialog = { showDesignCapacityDialog = true },
-                            onResetCalibrations = { viewModel.resetAllCalibrations() }
+                            onResetCalibrations = { viewModel.resetAllCalibrations() },
+                            onToggleBackgroundAutoReset = { viewModel.toggleBackgroundAutoReset(it) },
+                            onManualBackgroundReset = { viewModel.triggerManualBackgroundReset() }
                         )
                     }
                 }
@@ -471,77 +478,121 @@ private fun BatteryGuruTopBar(
     val theme = LocalAppVisualTheme.current
     val snap = uiState.liveSnapshot
     val sign = if (snap.currentNowMa >= 0) "+" else ""
+    val statusDotColor = when {
+        snap.temperatureC >= 41f -> theme.dangerAccent
+        snap.isCharging -> theme.primaryAccent
+        else -> theme.secondaryAccent
+    }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(theme.background)
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
-                .weight(1f)
-                .clickable { onClickHealthBadge() }
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            BatteryGuruCrestLogo(size = 36.dp)
-            Column {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = theme.textPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "${snap.socPercent}% • $sign${snap.currentNowMa} mA • ${
-                        String.format(Locale.US, "%.1f°C", snap.temperatureC)
-                    }",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = theme.secondaryAccent
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onClickHealthBadge() }
+                    .padding(vertical = 2.dp)
+            ) {
+                BatteryGuruCrestLogo(size = 38.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = theme.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor)
+                        )
+                        Text(
+                            text = "${snap.socPercent}% • $sign${snap.currentNowMa} mA • ${
+                                String.format(Locale.US, "%.1f°C", snap.temperatureC)
+                            }",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.textSecondary,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                IconButton(
+                    onClick = onOpenThemePicker,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("theme_picker_button")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(theme.surfaceElevated)
+                            .border(1.dp, theme.outline.copy(alpha = 0.75f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Palette,
+                            contentDescription = "Choose Theme",
+                            tint = theme.primaryAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onRefreshTelemetry,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("refresh_telemetry_button")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(theme.surfaceElevated)
+                            .border(1.dp, theme.outline.copy(alpha = 0.75f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Refresh Live Telemetry",
+                            tint = theme.textPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            IconButton(
-                onClick = onOpenThemePicker,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(theme.surfaceElevated)
-                    .testTag("theme_picker_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Palette,
-                    contentDescription = "Choose Theme",
-                    tint = theme.primaryAccent,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onRefreshTelemetry,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(theme.surfaceElevated)
-                    .testTag("refresh_telemetry_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Refresh Live Telemetry",
-                    tint = theme.textPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = theme.outline.copy(alpha = 0.35f)
+        )
     }
 }
 
@@ -564,18 +615,19 @@ private fun FloatingCapsuleBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(theme.background)
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left Floating Capsule Pill (Dashboard, App Usage, Deep Sleep, Health)
+        // Left Floating Precision Capsule (Dashboard, Apps, Sleep, Health)
         Row(
             modifier = Modifier
                 .weight(1f)
                 .clip(CircleShape)
-                .background(theme.primaryAccent.copy(alpha = 0.16f))
-                .border(1.dp, theme.primaryAccent.copy(alpha = 0.35f), CircleShape)
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .background(theme.surfaceElevated)
+                .border(1.dp, theme.outline.copy(alpha = 0.85f), CircleShape)
+                .padding(horizontal = 6.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -584,13 +636,14 @@ private fun FloatingCapsuleBottomBar(
                 val label = stringResource(dest.labelRes)
                 Box(
                     modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
                         .clip(CircleShape)
                         .background(
                             if (selected) theme.primaryAccent else Color.Transparent
                         )
                         .clickable { onSelectTab(dest) }
                         .padding(
-                            horizontal = if (selected) 13.dp else 10.dp,
+                            horizontal = if (selected) 14.dp else 11.dp,
                             vertical = 10.dp
                         )
                         .testTag("nav_tab_${dest.routeId}"),
@@ -598,12 +651,12 @@ private fun FloatingCapsuleBottomBar(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                             contentDescription = label,
-                            tint = if (selected) Color(0xFF001F0E) else theme.textPrimary,
+                            tint = if (selected) Color(0xFF001F0E) else theme.textSecondary,
                             modifier = Modifier.size(19.dp)
                         )
                         if (selected) {
@@ -623,15 +676,16 @@ private fun FloatingCapsuleBottomBar(
         // Right Detached Circular Settings Button
         Box(
             modifier = Modifier
-                .size(52.dp)
+                .size(54.dp)
                 .clip(CircleShape)
                 .background(
                     if (isSettingsSelected) theme.secondaryAccent
-                    else theme.secondaryAccent.copy(alpha = 0.20f)
+                    else theme.surfaceElevated
                 )
                 .border(
                     1.dp,
-                    theme.secondaryAccent.copy(alpha = 0.45f),
+                    if (isSettingsSelected) theme.secondaryAccent
+                    else theme.outline.copy(alpha = 0.85f),
                     CircleShape
                 )
                 .clickable { onSelectTab(settingsTab) }
@@ -642,7 +696,7 @@ private fun FloatingCapsuleBottomBar(
                 imageVector = if (isSettingsSelected) settingsTab.selectedIcon else settingsTab.unselectedIcon,
                 contentDescription = stringResource(settingsTab.labelRes),
                 tint = if (isSettingsSelected) Color(0xFF001F24) else theme.secondaryAccent,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
         }
     }

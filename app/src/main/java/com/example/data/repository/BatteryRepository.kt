@@ -91,7 +91,8 @@ data class UserBatterySettings(
     val hasCompletedFirstLaunchCalibration: Boolean = false,
     val selectedThemeId: String = "volt_emerald",
     val refreshIntervalSeconds: Int = 3,
-    val isNotificationsEnabled: Boolean = true
+    val isNotificationsEnabled: Boolean = true,
+    val isBackgroundAutoResetEnabled: Boolean = true
 )
 
 class BatteryRepository private constructor(
@@ -128,7 +129,8 @@ class BatteryRepository private constructor(
         hasCompletedFirstLaunchCalibration = false,
         selectedThemeId = "volt_emerald",
         refreshIntervalSeconds = 3,
-        isNotificationsEnabled = true
+        isNotificationsEnabled = true,
+        isBackgroundAutoResetEnabled = true
     )
         private set
 
@@ -170,6 +172,8 @@ class BatteryRepository private constructor(
         }
         val bgSync = fastBootPrefs.getBoolean("bg_service_enabled", true)
         val notifSync = fastBootPrefs.getBoolean("notifications_enabled", true)
+        val autoResetSync = fastBootPrefs.getBoolean("bg_auto_reset_enabled", true)
+        hardwareReader.setAutoResetEnabled(autoResetSync)
         return UserBatterySettings(
             designCapacityMah = capSync,
             thermalAlertThresholdC = 40.0f,
@@ -178,7 +182,8 @@ class BatteryRepository private constructor(
             hasCompletedFirstLaunchCalibration = doneSync,
             selectedThemeId = themeSync,
             refreshIntervalSeconds = refreshSync,
-            isNotificationsEnabled = notifSync
+            isNotificationsEnabled = notifSync,
+            isBackgroundAutoResetEnabled = autoResetSync
         )
     }
 
@@ -196,6 +201,9 @@ class BatteryRepository private constructor(
             }
             val bgEnabled = prefs[KEY_BG_SERVICE_ENABLED] ?: true
             val notifEnabled = prefs[KEY_NOTIFICATIONS_ENABLED] ?: true
+            val autoResetEnabled = prefs[KEY_BG_AUTO_RESET_ENABLED]
+                ?: fastBootPrefs.getBoolean("bg_auto_reset_enabled", true)
+            hardwareReader.setAutoResetEnabled(autoResetEnabled)
 
             if (firstLaunchDone && !fastBootPrefs.getBoolean("first_launch_calibrating_v3_done", false)) {
                 fastBootPrefs.edit().putBoolean("first_launch_calibrating_v3_done", true).apply()
@@ -209,7 +217,8 @@ class BatteryRepository private constructor(
                 hasCompletedFirstLaunchCalibration = firstLaunchDone,
                 selectedThemeId = themeId,
                 refreshIntervalSeconds = refreshSec,
-                isNotificationsEnabled = notifEnabled
+                isNotificationsEnabled = notifEnabled,
+                isBackgroundAutoResetEnabled = autoResetEnabled
             ).also { latest ->
                 cachedUserSettings = latest
             }
@@ -734,6 +743,25 @@ class BatteryRepository private constructor(
         }
     }
 
+    suspend fun setBackgroundAutoResetEnabled(enabled: Boolean) {
+        cachedUserSettings = cachedUserSettings.copy(isBackgroundAutoResetEnabled = enabled)
+        hardwareReader.setAutoResetEnabled(enabled)
+        fastBootPrefs.edit().putBoolean("bg_auto_reset_enabled", enabled).apply()
+        appContext.batteryDataStore.edit { prefs ->
+            prefs[KEY_BG_AUTO_RESET_ENABLED] = enabled
+        }
+        if (enabled) {
+            AppUsageManager.trimMemory()
+        }
+    }
+
+    fun triggerManualBackgroundSessionReset() {
+        hardwareReader.manualResetSessionNow("Since Auto-Reset")
+        AppUsageManager.onSessionAutoReset()
+        AppUsageManager.trimMemory()
+        refreshLiveTelemetry(isScreenInteractive = true)
+    }
+
     companion object {
         private val KEY_DESIGN_CAPACITY_MAH = intPreferencesKey("design_capacity_mah")
         private val KEY_THERMAL_ALERT_C = floatPreferencesKey("thermal_alert_c")
@@ -743,6 +771,7 @@ class BatteryRepository private constructor(
         private val KEY_SELECTED_THEME_ID = stringPreferencesKey("selected_theme_id")
         private val KEY_REFRESH_INTERVAL_SECONDS = intPreferencesKey("refresh_interval_seconds")
         private val KEY_NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        private val KEY_BG_AUTO_RESET_ENABLED = booleanPreferencesKey("bg_auto_reset_enabled")
 
         @Volatile
         private var INSTANCE: BatteryRepository? = null

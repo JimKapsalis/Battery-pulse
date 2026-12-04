@@ -52,6 +52,10 @@ class ExampleRobolectricTest {
         val modals = composeTestRule.onAllNodesWithTag("first_launch_calibration_modal")
         if (modals.fetchSemanticsNodes().isNotEmpty()) {
             composeTestRule.onNodeWithTag("first_launch_calibration_modal").assertIsDisplayed()
+            // Verify compact permission strip + expanded About Your Battery showcase
+            composeTestRule.onNodeWithTag("about_your_battery_hero").performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithTag("about_your_battery_specs_card").performScrollTo().assertIsDisplayed()
+
             val bgBtns = composeTestRule.onAllNodesWithTag("onboarding_bg_settings_btn")
             if (bgBtns.fetchSemanticsNodes().isNotEmpty()) {
                 bgBtns[0].performScrollTo().performClick()
@@ -61,6 +65,10 @@ class ExampleRobolectricTest {
             if (usageBtns.fetchSemanticsNodes().isNotEmpty()) {
                 usageBtns[0].performScrollTo().performClick()
                 composeTestRule.waitForIdle()
+            }
+            val autoResetBtns = composeTestRule.onAllNodesWithTag("onboarding_auto_reset_btn")
+            if (autoResetBtns.fetchSemanticsNodes().isNotEmpty()) {
+                autoResetBtns[0].performScrollTo().assertIsDisplayed()
             }
             composeTestRule.onNodeWithTag("finish_onboarding_calculating_btn").performClick()
             composeTestRule.waitForIdle()
@@ -81,12 +89,12 @@ class ExampleRobolectricTest {
 
         // Verify compact Battery Health Statistics Bar under telemetry
         composeTestRule.onNodeWithTag("dashboard_lazy_column")
-            .performScrollToNode(androidx.compose.ui.test.hasTestTag("dashboard_health_card"))
+            .performScrollToNode(hasTestTag("dashboard_health_card"))
         composeTestRule.onNodeWithTag("dashboard_health_card").assertIsDisplayed()
 
         // Verify Deep Sleep & Standby section on Dashboard
         composeTestRule.onNodeWithTag("dashboard_lazy_column")
-            .performScrollToNode(androidx.compose.ui.test.hasTestTag("deep_sleep_standby_card"))
+            .performScrollToNode(hasTestTag("deep_sleep_standby_card"))
         composeTestRule.onNodeWithTag("deep_sleep_standby_card").assertIsDisplayed()
         println("TEST_2_DASHBOARD_WATTS_HEALTH_BAR_DEEP_SLEEP_PASSED")
     }
@@ -122,14 +130,16 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
-        // Verify Battery Background Monitor switch & 1-3-5-10s refresh chips in Settings
+        // Verify Battery Background Monitor, Auto-Reset toggle, manual reset button & 1-3-5-10s refresh chips
         composeTestRule.onNodeWithTag("bg_service_switch").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bg_auto_reset_switch").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("manual_bg_reset_btn").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("refresh_rate_1").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("refresh_rate_3").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("refresh_rate_5").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("refresh_rate_10").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        println("TEST_4_SETTINGS_BG_MONITOR_AND_1_3_5_10_REFRESH_PASSED")
+        println("TEST_4_SETTINGS_BG_MONITOR_AUTO_RESET_AND_REFRESH_PASSED")
     }
 
     @Test
@@ -170,10 +180,10 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("usage_filter_TODAY").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("usage_filter_LAST_24_HOURS").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("app_usage_screen")
-            .performScrollToNode(androidx.compose.ui.test.hasTestTag("app_usage_screen_time_battery_trend_card"))
+            .performScrollToNode(hasTestTag("app_usage_screen_time_battery_trend_card"))
         composeTestRule.onNodeWithTag("app_usage_screen_time_battery_trend_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("app_usage_screen")
-            .performScrollToNode(androidx.compose.ui.test.hasTestTag("drain_type_filter_ALL_APPS"))
+            .performScrollToNode(hasTestTag("drain_type_filter_ALL_APPS"))
         composeTestRule.onNodeWithTag("drain_type_filter_ALL_APPS").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("drain_type_filter_BACKGROUND_DRAIN").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("drain_type_filter_ALL_APPS").assertIsDisplayed().performClick()
@@ -185,7 +195,7 @@ class ExampleRobolectricTest {
     fun testDeepSleepSectionAndNavigation() {
         dismissOnboardingIfVisible()
 
-        // Navigate to new Deep Sleep tab
+        // Navigate to Deep Sleep tab
         composeTestRule.onNodeWithTag("nav_tab_deep_sleep").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("deep_sleep_screen").assertIsDisplayed()
@@ -193,6 +203,29 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("deep_sleep_tile_awake").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("deep_sleep_tile_bg_drain").performScrollTo().assertIsDisplayed()
         println("TEST_8_DEEP_SLEEP_SECTION_PASSED")
+    }
+
+    @Test
+    fun testHealthScreenAndThemePicker() {
+        dismissOnboardingIfVisible()
+
+        // Navigate to Health tab and verify Battery Condition + 30-day history + calibration button
+        composeTestRule.onNodeWithTag("nav_tab_health").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("health_screen_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("health_screen_list")
+            .performScrollToNode(hasTestTag("historical_health_30d_chart_card"))
+        composeTestRule.onNodeWithTag("historical_health_30d_chart_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("health_screen_list")
+            .performScrollToNode(hasTestTag("health_record_charge_btn"))
+        composeTestRule.onNodeWithTag("health_record_charge_btn").assertIsDisplayed()
+
+        // Verify Theme Picker modal opens and switches theme cleanly
+        composeTestRule.onNodeWithTag("theme_picker_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("theme_option_cyber_plasma").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        println("TEST_9_HEALTH_SCREEN_AND_THEME_PICKER_PASSED")
     }
 
     @Test

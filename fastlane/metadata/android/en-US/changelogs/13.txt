@@ -1,0 +1,4 @@
+v2.2 (Build 13)
+- Complete precision hardware-instrument UI rework across all 5 screens, gauges, dialogs, top telemetry bar, and floating bottom capsule.
+- Smaller 2x2 Setup permission bar and slim App Usage permission banner, highlighting an expanded "About Your Battery" live telemetry and specifications showcase.
+- Edge-to-edge navigation bar padding, calibrated tick-bezel gauges, unified theme-aware dialogs, and expanded Robolectric test coverage.

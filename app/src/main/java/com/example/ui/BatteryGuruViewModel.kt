@@ -188,6 +188,17 @@ class BatteryGuruViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun toggleBackgroundAutoReset(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setBackgroundAutoResetEnabled(enabled)
+        }
+    }
+
+    fun triggerManualBackgroundReset() {
+        repository.triggerManualBackgroundSessionReset()
+        loadAppUsage(_selectedUsageRange.value, force = true)
+    }
+
     fun updateRefreshIntervalSeconds(seconds: Int) {
         viewModelScope.launch {
             repository.setRefreshIntervalSeconds(seconds)

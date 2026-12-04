@@ -3,14 +3,12 @@ package com.example.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,8 +26,6 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,14 +51,22 @@ import androidx.compose.ui.unit.sp
 import com.example.data.usage.AppBatteryUsageItem
 import com.example.data.usage.AppUsageManager
 import com.example.ui.BatteryGuruUiState
+import com.example.ui.components.SectionHeaderRow
+import com.example.ui.components.SegmentedProportionBar
+import com.example.ui.components.StatusPillBadge
+import com.example.ui.components.TelemetryCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAppVisualTheme
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Dedicated Section for Kernel Deep Sleep, Standby Drain, SOT vs. Deep Sleep % Lost Breakdown,
- * WakeLock Duty Cycle, and App Background Drain.
+ * Reworked Kernel Deep Sleep, Standby Drain, SOT vs. Deep Sleep % Lost Breakdown,
+ * WakeLock Duty Cycle, and Background App Drain Analyzer.
  */
 @Composable
 fun DeepSleepScreen(
@@ -96,7 +100,7 @@ fun DeepSleepScreen(
     val screenOnDrainPctPerHr = if (snap.dischargeDrainPercentPerHour > 0.1f) {
         snap.dischargeDrainPercentPerHour
     } else {
-        ((kotlin.math.abs(snap.currentNowMa).toFloat() / designCap.toFloat()) * 100f).coerceIn(4.0f, 32.0f)
+        ((abs(snap.currentNowMa).toFloat() / designCap.toFloat()) * 100f).coerceIn(4.0f, 32.0f)
     }
     val screenOffDrainPctPerHr = snap.standbyDrainPercentPerHour.coerceIn(0.20f, 3.20f)
 
@@ -153,20 +157,42 @@ fun DeepSleepScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("deep_sleep_screen"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Hero Circular Deep Sleep Efficiency Gauge + Standby Drain Rate Card
+        // 1. Hero Deep Sleep Efficiency & Standby Command Card
         item {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            TelemetryCard(
+                cornerRadius = 22.dp,
+                contentPadding = 16.dp,
+                accentWashColor = if (deepSleepPct >= 80f) theme.primaryAccent else theme.secondaryAccent
             ) {
+                SectionHeaderRow(
+                    icon = Icons.Filled.Bedtime,
+                    eyebrow = "KERNEL STANDBY ENGINE",
+                    title = "Deep Sleep & Standby Drain",
+                    trailing = {
+                        IconButton(
+                            onClick = onRefresh,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(theme.surfaceElevated)
+                                .border(1.dp, theme.outline.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .testTag("refresh_deep_sleep_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = "Refresh Deep Sleep Telemetry",
+                                tint = theme.textPrimary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                )
+
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     DeepSleepCoreDial(
@@ -175,85 +201,421 @@ fun DeepSleepScreen(
                     )
                 }
 
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = theme.surface),
+                val standbyRateHeadline = "${String.format(Locale.US, "%.2f%%/hr", screenOffDrainPctPerHr)} · ~${snap.standbyDrainMa.coerceIn(14, 145)} mA"
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "STANDBY RATE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textMuted
+                        )
+                        Text(
+                            text = standbyRateHeadline,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    StatusPillBadge(
+                        text = "Lost ${formatLostPct(bgLostPct)} ($bgLostMah mAh)",
+                        color = theme.secondaryAccent
+                    )
+                }
+            }
+        }
+
+        // 2. Battery % Lost Breakdown Card (3-Segment Bar + 3 Metric Boxes)
+        item {
+            TelemetryCard(cornerRadius = 20.dp, contentPadding = 16.dp) {
+                SectionHeaderRow(
+                    icon = Icons.Filled.Bolt,
+                    eyebrow = snap.sessionResetReason.uppercase(Locale.US),
+                    title = "Battery % Lost Breakdown",
+                    trailing = {
+                        StatusPillBadge(text = "-$usedPercent% Total", color = theme.primaryAccent)
+                    }
+                )
+
+                SegmentedProportionBar(
+                    segments = listOf(
+                        sotLostPct.coerceAtLeast(0.1f) to theme.dangerAccent,
+                        deepSleepLostPct.coerceAtLeast(0.05f) to theme.primaryAccent,
+                        awakeBgLostPct.coerceAtLeast(0.05f) to theme.secondaryAccent
+                    ),
+                    height = 8.dp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .weight(1f)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "SCREEN ON",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textMuted
+                        )
+                        Text(
+                            text = formatLostPct(sotLostPct),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.dangerAccent,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "$sotLostMah mAh · ${formatDur(effectiveScreenOnMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "DEEP SLEEP",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textMuted
+                        )
+                        Text(
+                            text = formatLostPct(deepSleepLostPct),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.primaryAccent,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "$deepSleepLostMah mAh · ${formatDur(snap.deepSleepTimeMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "AWAKE BG",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textMuted
+                        )
+                        Text(
+                            text = formatLostPct(awakeBgLostPct),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.secondaryAccent,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "$awakeBgLostMah mAh · ${formatDur(awakeStandbyMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. 2x2 Deep Sleep Hardware Grid
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TelemetryCard(
+                        cornerRadius = 18.dp,
+                        contentPadding = 14.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("deep_sleep_tile_duration")
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Bedtime,
-                                    contentDescription = null,
-                                    tint = theme.primaryAccent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Standby Drain & Battery Lost",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = theme.textPrimary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-
-                            IconButton(
-                                onClick = onRefresh,
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(theme.surfaceElevated)
-                                    .testTag("refresh_deep_sleep_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = "Refresh Deep Sleep Telemetry",
-                                    tint = theme.textPrimary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.Bedtime,
+                                contentDescription = null,
+                                tint = theme.primaryAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Deep Sleep",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = theme.textSecondary
+                            )
                         }
-
-                        val standbyRateHeadline = "${String.format(Locale.US, "%.2f%%/hr", screenOffDrainPctPerHr)} · ~${snap.standbyDrainMa.coerceIn(14, 145)} mA"
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.Bottom
                         ) {
                             Text(
-                                text = standbyRateHeadline,
-                                style = MaterialTheme.typography.headlineSmall,
+                                text = formatDur(snap.deepSleepTimeMs),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%.0f%%", deepSleepPct),
+                                style = MaterialTheme.typography.labelMedium,
                                 fontFamily = JetBrainsMonoFontFamily,
                                 color = theme.primaryAccent,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                        Text(
+                            text = "Lost ${formatLostPct(deepSleepLostPct)} ($deepSleepLostMah mAh)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.primaryAccent
+                        )
+                    }
+
+                    TelemetryCard(
+                        cornerRadius = 18.dp,
+                        contentPadding = 14.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("deep_sleep_tile_awake")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Memory,
+                                contentDescription = null,
+                                tint = theme.secondaryAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Text(
-                                text = "Lost ${formatLostPct(bgLostPct)} ($bgLostMah mAh)",
+                                text = "CPU Awake",
                                 style = MaterialTheme.typography.labelLarge,
+                                color = theme.textSecondary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Text(
+                                text = formatDur(awakeStandbyMs),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%.0f%%", awakeStandbyPct),
+                                style = MaterialTheme.typography.labelMedium,
                                 fontFamily = JetBrainsMonoFontFamily,
                                 color = theme.secondaryAccent,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-
                         Text(
-                            text = "${snap.sessionResetReason} · Total Lost: -$usedPercent% (SOT ${formatLostPct(sotLostPct)} vs. Standby ${formatLostPct(bgLostPct)})",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Lost ${formatLostPct(awakeBgLostPct)} ($awakeBgLostMah mAh)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.secondaryAccent
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TelemetryCard(
+                        cornerRadius = 18.dp,
+                        contentPadding = 14.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Timer,
+                                contentDescription = null,
+                                tint = theme.primaryAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Screen-Off Time",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = theme.textSecondary
+                            )
+                        }
+                        Text(
+                            text = formatDur(snap.realBackgroundTimeMs),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Standby: ${formatLostPct(bgLostPct)} ($bgLostMah mAh)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.textSecondary
+                        )
+                    }
+
+                    TelemetryCard(
+                        cornerRadius = 18.dp,
+                        contentPadding = 14.dp,
+                        onClick = onNavigateToApps,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("deep_sleep_tile_bg_drain")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TrendingDown,
+                                contentDescription = null,
+                                tint = theme.warningAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "App BG Drain",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = theme.textSecondary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Text(
+                                text = if (isCalculatingUsage) "0 mAh" else "${totalBgDrainMah.roundToInt()} mAh",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = usageSummary?.formattedTotalBackgroundTime ?: "0m",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = theme.warningAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        val appBgPct = ((totalBgDrainMah / designCap.toFloat()) * 100f).coerceAtLeast(0f)
+                        Text(
+                            text = "Apps: ${formatLostPct(appBgPct)} cap ›",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = theme.warningAccent
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Sleep vs. Awake Duty Cycle Card
+        item {
+            TelemetryCard(cornerRadius = 18.dp, contentPadding = 16.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Sleep vs. Awake Duty Cycle",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = theme.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    StatusPillBadge(
+                        text = if (deepSleepPct >= 80f) "OPTIMAL" else "WAKELOCKS",
+                        color = if (deepSleepPct >= 80f) theme.primaryAccent else theme.warningAccent
+                    )
+                }
+
+                SegmentedProportionBar(
+                    segments = listOf(
+                        deepSleepPct.coerceAtLeast(4f) to theme.primaryAccent,
+                        awakeStandbyPct.coerceAtLeast(4f) to theme.warningAccent
+                    ),
+                    height = 9.dp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(theme.primaryAccent)
+                        )
+                        Text(
+                            text = "Deep Sleep (${String.format(Locale.US, "%.0f%%", deepSleepPct)} · ${formatLostPct(deepSleepLostPct)})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(theme.warningAccent)
+                        )
+                        Text(
+                            text = "Awake (${String.format(Locale.US, "%.0f%%", awakeStandbyPct)} · ${formatLostPct(awakeBgLostPct)})",
+                            style = MaterialTheme.typography.labelSmall,
                             color = theme.textSecondary
                         )
                     }
@@ -261,495 +623,7 @@ fun DeepSleepScreen(
             }
         }
 
-        // 1.5. Battery % Lost Breakdown Card (Screen On SOT vs. Deep Sleep vs. CPU Awake Background)
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = theme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Bolt,
-                                contentDescription = null,
-                                tint = theme.primaryAccent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Battery % Lost Breakdown",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = theme.textPrimary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Text(
-                            text = "-$usedPercent% Total",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            color = theme.primaryAccent,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // SOT Lost Box
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(theme.surfaceElevated)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                text = "SCREEN ON (SOT)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textSecondary
-                            )
-                            Text(
-                                text = formatLostPct(sotLostPct),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                color = Color(0xFFEF5350),
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "$sotLostMah mAh · ${formatDur(effectiveScreenOnMs)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = theme.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        // Deep Sleep Lost Box
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(theme.surfaceElevated)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                text = "DEEP SLEEP",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textSecondary
-                            )
-                            Text(
-                                text = formatLostPct(deepSleepLostPct),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                color = theme.primaryAccent,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "$deepSleepLostMah mAh · ${formatDur(snap.deepSleepTimeMs)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = theme.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        // Awake BG Lost Box
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(theme.surfaceElevated)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                text = "AWAKE BG",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textSecondary
-                            )
-                            Text(
-                                text = formatLostPct(awakeBgLostPct),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                color = theme.secondaryAccent,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "$awakeBgLostMah mAh · ${formatDur(awakeStandbyMs)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = theme.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. 2x2 Grid: Deep Sleep Time | CPU Awake | Screen-Off Time | App Background Drain
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = theme.surface),
-                        modifier = Modifier
-                            .weight(1f)
-                            .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                            .testTag("deep_sleep_tile_duration")
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Bedtime,
-                                    contentDescription = null,
-                                    tint = theme.primaryAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Deep Sleep",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = theme.textSecondary
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                Text(
-                                    text = formatDur(snap.deepSleepTimeMs),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    color = theme.textPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = String.format(Locale.US, "%.0f%%", deepSleepPct),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    color = theme.primaryAccent,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Text(
-                                text = "Lost ${formatLostPct(deepSleepLostPct)} ($deepSleepLostMah mAh)",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                color = theme.primaryAccent
-                            )
-                        }
-                    }
-
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = theme.surface),
-                        modifier = Modifier
-                            .weight(1f)
-                            .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                            .testTag("deep_sleep_tile_awake")
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Memory,
-                                    contentDescription = null,
-                                    tint = theme.secondaryAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "CPU Awake",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = theme.textSecondary
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                Text(
-                                    text = formatDur(awakeStandbyMs),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    color = theme.textPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = String.format(Locale.US, "%.0f%%", awakeStandbyPct),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    color = theme.secondaryAccent,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Text(
-                                text = "Lost ${formatLostPct(awakeBgLostPct)} ($awakeBgLostMah mAh)",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                color = theme.secondaryAccent
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = theme.surface),
-                        modifier = Modifier
-                            .weight(1f)
-                            .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Timer,
-                                    contentDescription = null,
-                                    tint = theme.primaryAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Screen-Off Time",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = theme.textSecondary
-                                )
-                            }
-                            Text(
-                                text = formatDur(snap.realBackgroundTimeMs),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                color = theme.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Total Standby: ${formatLostPct(bgLostPct)} ($bgLostMah mAh)",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                color = theme.textSecondary
-                            )
-                        }
-                    }
-
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = theme.surface),
-                        modifier = Modifier
-                            .weight(1f)
-                            .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                            .clickable { onNavigateToApps() }
-                            .testTag("deep_sleep_tile_bg_drain")
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.TrendingDown,
-                                    contentDescription = null,
-                                    tint = theme.warningAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "App BG Drain",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = theme.textSecondary
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                Text(
-                                    text = if (isCalculatingUsage) "0 mAh" else "${totalBgDrainMah.roundToInt()} mAh",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    color = theme.textPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = usageSummary?.formattedTotalBackgroundTime ?: "0m",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    color = theme.warningAccent,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            val appBgPct = ((totalBgDrainMah / designCap.toFloat()) * 100f).coerceAtLeast(0f)
-                            Text(
-                                text = "Apps: ${formatLostPct(appBgPct)} of capacity",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                color = theme.warningAccent
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. CPU Deep Sleep vs. WakeLock Standby Ratio Card (fixed text wrapping)
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = theme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Sleep vs. Awake Ratio",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = theme.textPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (deepSleepPct >= 80f) "Optimal Standby" else "Active WakeLocks",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (deepSleepPct >= 80f) theme.primaryAccent else theme.warningAccent,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-
-                    val sleepWeight = (deepSleepPct / 100f).coerceIn(0.08f, 0.92f)
-                    val awakeWeight = (1f - sleepWeight).coerceIn(0.08f, 0.92f)
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(CircleShape)
-                            .background(theme.surfaceElevated)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(sleepWeight)
-                                .fillMaxHeight()
-                                .background(theme.primaryAccent)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(awakeWeight)
-                                .fillMaxHeight()
-                                .background(theme.warningAccent)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(theme.primaryAccent)
-                            )
-                            Text(
-                                text = "Deep Sleep (${String.format(Locale.US, "%.0f%%", deepSleepPct)} · ${formatLostPct(deepSleepLostPct)})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textSecondary
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(theme.warningAccent)
-                            )
-                            Text(
-                                text = "Awake (${String.format(Locale.US, "%.0f%%", awakeStandbyPct)} · ${formatLostPct(awakeBgLostPct)})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Top Background Draining Apps List Header
+        // 5. Background App Activity Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -760,46 +634,32 @@ fun DeepSleepScreen(
                     text = "Background App Activity",
                     style = MaterialTheme.typography.titleSmall,
                     color = theme.textPrimary,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = "${backgroundDrainerApps.size} apps",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    color = theme.textSecondary
+                StatusPillBadge(
+                    text = "${backgroundDrainerApps.size} APPS",
+                    color = theme.secondaryAccent
                 )
             }
         }
 
         if (backgroundDrainerApps.isEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = theme.surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                ) {
+                TelemetryCard(cornerRadius = 16.dp, contentPadding = 18.dp) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = if (!uiState.hasUsageStatsPermission) {
-                                "Usage Access Required"
-                            } else {
-                                "No Heavy Background Drain"
-                            },
+                            text = if (!uiState.hasUsageStatsPermission) "Optional Usage Access" else "Clean Deep Sleep",
                             style = MaterialTheme.typography.titleSmall,
                             color = theme.textPrimary,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (!uiState.hasUsageStatsPermission) {
-                                "Grant Usage Access to inspect per-app background service times."
+                                "Hardware Deep Sleep & standby drain are active. Enable Usage Access to list per-app wakeups."
                             } else {
                                 "Installed apps are currently respecting standby sleep."
                             },
@@ -813,9 +673,7 @@ fun DeepSleepScreen(
             items(backgroundDrainerApps, key = { "bg_${it.packageName}" }) { appItem ->
                 BackgroundDrainAppRow(
                     item = appItem,
-                    onClick = {
-                        AppUsageManager.openAppDetails(context, appItem.packageName)
-                    }
+                    onClick = { AppUsageManager.openAppDetails(context, appItem.packageName) }
                 )
             }
         }
@@ -836,7 +694,7 @@ private fun DeepSleepCoreDial(
     }
 
     Box(
-        modifier = modifier.size(196.dp),
+        modifier = modifier.size(182.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -845,8 +703,9 @@ private fun DeepSleepCoreDial(
             if (w <= 10f || h <= 10f) return@Canvas
             val cx = w / 2f
             val cy = h / 2f
-            val strokeWidth = 13.dp.toPx()
-            val radius = (minOf(w, h) / 2f) - strokeWidth * 1.5f
+            val strokeWidth = 12.dp.toPx()
+            val outerR = (minOf(w, h) / 2f) - 3.dp.toPx()
+            val radius = outerR - strokeWidth * 1.4f
             val arcTopLeft = Offset(cx - radius, cy - radius)
             val arcSize = Size(radius * 2f, radius * 2f)
 
@@ -854,15 +713,34 @@ private fun DeepSleepCoreDial(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         ringColor.copy(alpha = 0.04f),
-                        ringColor.copy(alpha = 0.12f),
+                        ringColor.copy(alpha = 0.14f),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
-                    radius = radius + strokeWidth * 1.4f
+                    radius = outerR
                 ),
-                radius = radius + strokeWidth * 1.4f,
+                radius = outerR,
                 center = Offset(cx, cy)
             )
+
+            // 36 precision tick marks
+            val ticks = 36
+            val activeTicks = ((deepSleepPercent / 100f) * ticks).roundToInt()
+            for (i in 0 until ticks) {
+                val rad = ((i * (360f / ticks)) - 90f) * (PI / 180.0)
+                val len = if (i % 9 == 0) 5.dp.toPx() else 2.5.dp.toPx()
+                val sx = cx + (cos(rad) * (outerR - len)).toFloat()
+                val sy = cy + (sin(rad) * (outerR - len)).toFloat()
+                val ex = cx + (cos(rad) * outerR).toFloat()
+                val ey = cy + (sin(rad) * outerR).toFloat()
+                drawLine(
+                    color = if (i <= activeTicks) ringColor.copy(alpha = 0.72f) else theme.outline.copy(alpha = 0.28f),
+                    start = Offset(sx, sy),
+                    end = Offset(ex, ey),
+                    strokeWidth = 1.4.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
 
             drawCircle(
                 color = theme.outline.copy(alpha = 0.25f),
@@ -872,6 +750,15 @@ private fun DeepSleepCoreDial(
             )
 
             val sweepAngle = (deepSleepPercent.coerceIn(2f, 100f) / 100f) * 360f
+            drawArc(
+                color = ringColor.copy(alpha = 0.24f),
+                startAngle = -90f,
+                sweepAngle = sweepAngle,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = strokeWidth * 1.65f, cap = StrokeCap.Round)
+            )
             drawArc(
                 color = ringColor,
                 startAngle = -90f,
@@ -885,23 +772,36 @@ private fun DeepSleepCoreDial(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 24.dp)
         ) {
             Text(
                 text = String.format(Locale.US, "%.0f%%", deepSleepPercent),
                 style = MaterialTheme.typography.displayMedium.copy(
-                    fontSize = 36.sp,
-                    lineHeight = 40.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 32.sp,
+                    lineHeight = 36.sp,
+                    fontWeight = FontWeight.ExtraBold
                 ),
                 fontFamily = JetBrainsMonoFontFamily,
-                color = theme.textPrimary
+                color = ringColor,
+                maxLines = 1,
+                softWrap = false
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
+                text = "DEEP SLEEP",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = JetBrainsMonoFontFamily,
+                color = theme.textMuted,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
                 text = deepSleepDurationText,
-                style = MaterialTheme.typography.labelMedium,
-                color = theme.textSecondary
+                style = MaterialTheme.typography.labelSmall,
+                color = theme.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -913,18 +813,13 @@ private fun BackgroundDrainAppRow(
     onClick: () -> Unit
 ) {
     val theme = LocalAppVisualTheme.current
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = theme.surface),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, theme.outline.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
-            .clickable { onClick() }
+    TelemetryCard(
+        cornerRadius = 15.dp,
+        contentPadding = 13.dp,
+        onClick = onClick
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -934,15 +829,15 @@ private fun BackgroundDrainAppRow(
             ) {
                 Text(
                     text = item.appLabel,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleSmall,
                     color = theme.textPrimary,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "BG: ${item.formattedBackgroundTime} · Active: ${item.formattedTime}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = theme.textSecondary
                 )
             }
@@ -955,15 +850,15 @@ private fun BackgroundDrainAppRow(
             ) {
                 Text(
                     text = String.format(Locale.US, "%.1f mAh · -%.1f%%", item.backgroundDrainMah, item.batteryPercentConsumed),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     fontFamily = JetBrainsMonoFontFamily,
                     color = if (item.isHighBackgroundDrainer) theme.warningAccent else theme.primaryAccent,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "App Info",
+                    text = "App Info ›",
                     style = MaterialTheme.typography.labelSmall,
-                    color = theme.textSecondary
+                    color = theme.textMuted
                 )
             }
         }
