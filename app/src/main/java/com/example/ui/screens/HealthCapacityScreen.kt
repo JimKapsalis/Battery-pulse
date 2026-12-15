@@ -23,15 +23,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddChart
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,6 +56,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +65,7 @@ import com.example.data.local.ChargeSessionEntity
 import com.example.data.repository.BatteryHealthCalculationState
 import com.example.data.telemetry.LiveBatterySnapshot
 import com.example.ui.BatteryGuruUiState
+import com.example.ui.components.GlassShimmerPill
 import com.example.ui.components.HealthCalibrationDial
 import com.example.ui.components.PerChargeCapacityBarChart
 import com.example.ui.components.SectionHeaderRow
@@ -88,6 +97,8 @@ fun HealthCapacityScreen(
     onOpenCalibrationDialog: () -> Unit,
     onOpenDesignCapacityDialog: () -> Unit,
     onResetCalibrations: () -> Unit,
+    onUpdateChargeLimit: (Int) -> Unit = {},
+    onDeleteChargeSession: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val theme = LocalAppVisualTheme.current
@@ -132,18 +143,23 @@ fun HealthCapacityScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val headline = when (healthState) {
-                            is BatteryHealthCalculationState.Calculating -> "Calculating…"
-                            is BatteryHealthCalculationState.Calibrated ->
-                                String.format(Locale.US, "%.1f%% Health", healthState.healthPercent)
+                        when (healthState) {
+                            is BatteryHealthCalculationState.Calculating -> {
+                                GlassShimmerPill(
+                                    label = "Calculating…",
+                                    accentColor = theme.secondaryAccent
+                                )
+                            }
+                            is BatteryHealthCalculationState.Calibrated -> {
+                                Text(
+                                    text = String.format(Locale.US, "%.1f%% Health", healthState.healthPercent),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = theme.textPrimary,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
                         }
-                        Text(
-                            text = headline,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            color = theme.textPrimary,
-                            fontWeight = FontWeight.ExtraBold
-                        )
 
                         val estCapText = when (healthState) {
                             is BatteryHealthCalculationState.Calculating ->
@@ -159,7 +175,15 @@ fun HealthCapacityScreen(
             }
         }
 
-        // 2. Interactive 30-Day Historical Battery Health AreaChart
+        // 2. AccuBattery-inspired Interactive Charge Protection & Li-Ion Wear Target Card
+        item {
+            ChargeWearProtectionCard(
+                chargeLimitPercent = uiState.settings.chargeLimitAlertPercent,
+                onUpdateChargeLimit = onUpdateChargeLimit
+            )
+        }
+
+        // 3. Interactive 30-Day Historical Battery Health AreaChart
         item {
             HistoricalBatteryHealth30DayChartCard(
                 sessions = uiState.completedSessions,
@@ -361,6 +385,61 @@ fun HealthCapacityScreen(
                         }
                     }
                 }
+
+                if (uiState.completedSessions.isNotEmpty()) {
+                    HorizontalDivider(color = theme.outline.copy(alpha = 0.25f))
+                    Text(
+                        text = "RECENT CALIBRATION SESSIONS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = theme.textMuted
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        uiState.completedSessions.take(5).forEach { session ->
+                            val healthDisplay = session.calculatedHealthPercent?.let {
+                                String.format(Locale.US, "%.1f%%", it)
+                            } ?: "Short cycle"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                                    .border(1.dp, theme.outline.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "${session.startSoc}% → ${session.endSoc}% · +${session.chargedMah.roundToInt()} mAh",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        color = theme.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "$healthDisplay · ${session.chargerType}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (session.isCalibrationValid) theme.primaryAccent else theme.textSecondary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteChargeSession(session.id) },
+                                    modifier = Modifier.testTag("delete_charge_session_${session.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DeleteOutline,
+                                        contentDescription = "Delete Calibration Session",
+                                        tint = theme.textMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -382,6 +461,276 @@ private fun HealthKeyValLine(label: String, value: String, valueColor: Color) {
             color = valueColor,
             fontWeight = FontWeight.Bold
         )
+    }
+}
+
+/**
+ * AccuBattery-inspired Interactive Charge Limit & Lithium-Ion Cycle Wear Protection Card.
+ * Computes realistic exponential cathode voltage wear (cycles per charge) from 60% to 100%,
+ * renders an interactive stress curve, and persists the user's charge alarm limit live.
+ */
+@Composable
+private fun ChargeWearProtectionCard(
+    chargeLimitPercent: Int,
+    onUpdateChargeLimit: (Int) -> Unit
+) {
+    val theme = LocalAppVisualTheme.current
+    val clampedLimit = chargeLimitPercent.coerceIn(60, 100)
+
+    fun estimatedWearCycles(socLimit: Int): Float {
+        // Empirical Li-ion voltage wear model (each +10% above 70% nearly doubles cycle stress)
+        val norm = ((socLimit.coerceIn(60, 100) - 60f) / 40f).coerceIn(0f, 1f)
+        return (0.08f + 0.92f * norm * norm * norm).coerceIn(0.08f, 1.00f)
+    }
+
+    val wearCycles = estimatedWearCycles(clampedLimit)
+    val lifespanMultiplier = (1f / wearCycles.coerceAtLeast(0.18f)).coerceIn(1.0f, 4.5f)
+    val limitAccent = when {
+        clampedLimit <= 80 -> theme.primaryAccent
+        clampedLimit <= 90 -> theme.warningAccent
+        else -> theme.dangerAccent
+    }
+    val gradeLabel = when {
+        clampedLimit <= 80 -> "MAX LONGEVITY"
+        clampedLimit <= 85 -> "BALANCED ECO"
+        clampedLimit <= 90 -> "DAILY COMFORT"
+        else -> "FULL WEAR"
+    }
+
+    TelemetryCard(
+        cornerRadius = 20.dp,
+        contentPadding = 16.dp,
+        accentBorderColor = limitAccent.copy(alpha = 0.34f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("accu_wear_protection_card")
+    ) {
+        SectionHeaderRow(
+            icon = Icons.Filled.BatteryChargingFull,
+            eyebrow = "LI-ION WEAR GUARD & ALARM",
+            title = "Charge Limit: $clampedLimit%",
+            iconTint = limitAccent,
+            trailing = {
+                StatusPillBadge(
+                    text = gradeLabel,
+                    color = limitAccent,
+                    showDot = true
+                )
+            }
+        )
+
+        // Scientific Li-Ion Exponential Stress Curve Canvas (60% -> 100%)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                .border(1.dp, theme.outline.copy(alpha = 0.32f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                if (w <= 8f || h <= 8f) return@Canvas
+
+                val steps = 40
+                val curvePath = Path()
+                val fillPath = Path()
+                for (i in 0..steps) {
+                    val soc = 60 + i
+                    val x = (i.toFloat() / steps) * w
+                    val wear = estimatedWearCycles(soc)
+                    val y = h - (wear * h * 0.84f) - h * 0.08f
+                    if (i == 0) {
+                        curvePath.moveTo(x, y)
+                        fillPath.moveTo(x, h)
+                        fillPath.lineTo(x, y)
+                    } else {
+                        curvePath.lineTo(x, y)
+                        fillPath.lineTo(x, y)
+                    }
+                    if (i == steps) {
+                        fillPath.lineTo(x, h)
+                        fillPath.close()
+                    }
+                }
+
+                // Subtle horizontal reference grid
+                for (g in 0..2) {
+                    val gy = h * (0.15f + g * 0.35f)
+                    drawLine(
+                        color = theme.outline.copy(alpha = 0.22f),
+                        start = Offset(0f, gy),
+                        end = Offset(w, gy),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                    )
+                }
+
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            theme.primaryAccent.copy(alpha = 0.22f),
+                            theme.warningAccent.copy(alpha = 0.22f),
+                            theme.dangerAccent.copy(alpha = 0.26f)
+                        )
+                    )
+                )
+                drawPath(
+                    path = curvePath,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(theme.primaryAccent, theme.warningAccent, theme.dangerAccent)
+                    ),
+                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                )
+
+                // Selected target vertical crosshair + glowing marker
+                val selNorm = ((clampedLimit - 60f) / 40f).coerceIn(0f, 1f)
+                val selX = selNorm * w
+                val selY = h - (wearCycles * h * 0.84f) - h * 0.08f
+                drawLine(
+                    color = limitAccent.copy(alpha = 0.7f),
+                    start = Offset(selX, selY),
+                    end = Offset(selX, h),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f), 0f)
+                )
+                drawCircle(
+                    color = limitAccent.copy(alpha = 0.26f),
+                    radius = 10.dp.toPx(),
+                    center = Offset(selX, selY)
+                )
+                drawCircle(
+                    color = limitAccent,
+                    radius = 5.dp.toPx(),
+                    center = Offset(selX, selY)
+                )
+            }
+
+            Text(
+                text = "60% (0.08 cyc)",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = JetBrainsMonoFontFamily,
+                color = theme.primaryAccent,
+                modifier = Modifier.align(Alignment.TopStart)
+            )
+            Text(
+                text = "100% (1.00 cyc)",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = JetBrainsMonoFontFamily,
+                color = theme.dangerAccent,
+                modifier = Modifier.align(Alignment.TopEnd)
+            )
+        }
+
+        // Interactive Slider (60% -> 100% in 5% increments)
+        Slider(
+            value = clampedLimit.toFloat(),
+            onValueChange = { raw ->
+                val snapped = (raw / 5f).roundToInt() * 5
+                if (snapped != clampedLimit) {
+                    onUpdateChargeLimit(snapped.coerceIn(60, 100))
+                }
+            },
+            valueRange = 60f..100f,
+            steps = 7,
+            colors = SliderDefaults.colors(
+                thumbColor = limitAccent,
+                activeTrackColor = limitAccent,
+                inactiveTrackColor = theme.outline.copy(alpha = 0.35f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("charge_limit_slider")
+        )
+
+        // Quick Target Presets
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(80 to "80% Eco", 85 to "85% Safe", 90 to "90% Daily", 100 to "100%").forEach { (pct, label) ->
+                val selected = clampedLimit == pct
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (selected) limitAccent.copy(alpha = 0.18f)
+                            else theme.surfaceElevated.copy(alpha = 0.72f)
+                        )
+                        .border(
+                            1.dp,
+                            if (selected) limitAccent else theme.outline.copy(alpha = 0.35f),
+                            RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onUpdateChargeLimit(pct) }
+                        .padding(vertical = 8.dp)
+                        .testTag("charge_target_chip_$pct"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = if (selected) limitAccent else theme.textSecondary,
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        // Two Scientific Summary Readout Boxes
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "WEAR PER CHARGE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = theme.textMuted
+                )
+                Text(
+                    text = String.format(Locale.US, "%.2f cycles", wearCycles),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = limitAccent,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "BATTERY LIFESPAN",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = theme.textMuted
+                )
+                Text(
+                    text = if (clampedLimit >= 100) "1.0x Standard" else String.format(Locale.US, "%.1fx Longer", lifespanMultiplier),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = theme.primaryAccent,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
     }
 }
 
@@ -457,6 +806,7 @@ fun HistoricalBatteryHealth30DayChartCard(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalAppVisualTheme.current
+    val haptic = LocalHapticFeedback.current
     val history30d = remember(sessions, healthState, snapshot.osStateOfHealthPercent, designCapacityMah) {
         build30DayHealthHistory(
             sessions = sessions,
@@ -630,8 +980,12 @@ fun HistoricalBatteryHealth30DayChartCard(
                         detectTapGestures { offset ->
                             if (size.width > 0 && activeSeries.isNotEmpty()) {
                                 val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                inspectedIndex = (ratio * activeSeries.lastIndex).roundToInt()
+                                val nextIdx = (ratio * activeSeries.lastIndex).roundToInt()
                                     .coerceIn(0, activeSeries.lastIndex)
+                                if (nextIdx != inspectedIndex) {
+                                    inspectedIndex = nextIdx
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                             }
                         }
                     }
@@ -640,8 +994,12 @@ fun HistoricalBatteryHealth30DayChartCard(
                             change.consume()
                             if (size.width > 0 && activeSeries.isNotEmpty()) {
                                 val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                inspectedIndex = (ratio * activeSeries.lastIndex).roundToInt()
+                                val nextIdx = (ratio * activeSeries.lastIndex).roundToInt()
                                     .coerceIn(0, activeSeries.lastIndex)
+                                if (nextIdx != inspectedIndex) {
+                                    inspectedIndex = nextIdx
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                             }
                         }
                     }

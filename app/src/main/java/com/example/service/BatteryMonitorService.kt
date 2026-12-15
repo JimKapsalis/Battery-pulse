@@ -170,12 +170,10 @@ class BatteryMonitorService : Service() {
         if (!isScreenInteractive && !force) return
         val settings = repository.cachedUserSettings
         if (!settings.isNotificationsEnabled) {
-            if (lastPostedNotificationSignature.isNotEmpty()) {
-                lastPostedNotificationSignature = ""
-                try {
-                    notificationManager?.cancel(NOTIFICATION_ID_TELEMETRY)
-                } catch (_: Throwable) {
-                }
+            lastPostedNotificationSignature = ""
+            try {
+                notificationManager?.cancel(NOTIFICATION_ID_TELEMETRY)
+            } catch (_: Throwable) {
             }
             return
         }
@@ -358,6 +356,10 @@ class BatteryMonitorService : Service() {
         repository.setBackgroundServiceRunning(false)
         adaptiveTickerJob?.cancel()
         serviceScope.cancel()
+        try {
+            notificationManager?.cancel(NOTIFICATION_ID_TELEMETRY)
+        } catch (_: Throwable) {
+        }
         try {
             unregisterReceiver(batteryBroadcastReceiver)
         } catch (_: Throwable) {

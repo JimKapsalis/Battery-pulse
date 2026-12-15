@@ -1,0 +1,6 @@
+Battery Pulse v3.0 (Build 14) — Liquid Glass, SOT & Sleep, & Reliability:
+- Renamed 3rd tab to "SOT & Sleep" & consolidated SOT Lost, Standby Lost, Power Share Split & Deep Sleep efficiency into one view
+- Unified BatteryLossCalculator physics + SoC telemetry across Dashboard, App Usage, and SOT & Sleep
+- Wired Settings Diagnostics Charger Bench simulator, per-session calibration delete, 60%–100% persistent charge targets, & clean notification teardown
+- Liquid Glass translucent surfaces, Pure Glass OLED theme (#000000), liquid wave ElectricCoreGauge & collapsing Top Bar cockpit
+- Drag-to-dismiss Glass Bottom Sheets + Haptic chart scrubbing + Live Charging Curve (W & °C) + Glassmorphic Glance Widget

@@ -11,10 +11,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,13 +75,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -88,7 +99,9 @@ import com.example.ui.BatteryGuruViewModel
 import com.example.ui.components.BatteryGuruCrestLogo
 import com.example.ui.components.DesignCapacityDialog
 import com.example.ui.components.FirstLaunchCalibrationWizard
+import com.example.ui.components.LiquidAmbientBackdrop
 import com.example.ui.components.RecordCalibrationChargeDialog
+import com.example.ui.components.RollingTelemetryText
 import com.example.ui.components.SystemSettingsHelper
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.screens.AppUsageScreen
@@ -200,6 +213,13 @@ fun BatteryGuruApp(
     var showThemePickerDialog by rememberSaveable { mutableStateOf(false) }
     var manualOpenScannerWizard by rememberSaveable { mutableStateOf(false) }
     var hasDismissedOnboardingInSession by rememberSaveable { mutableStateOf(false) }
+    var isDashboardHeroCollapsed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentTab) {
+        if (currentTab != BatteryGuruDestination.DASHBOARD) {
+            isDashboardHeroCollapsed = false
+        }
+    }
 
     val isRobolectricTest = remember {
         Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
@@ -278,27 +298,32 @@ fun BatteryGuruApp(
                 viewModel.completeFirstLaunchCalibration(false)
             }
         }
-        FirstLaunchCalibrationWizard(
-            snapshot = uiState.liveSnapshot,
-            designCapacityMah = uiState.settings.designCapacityMah,
-            onRequestNotificationRuntimePermission = requestNotificationRuntime,
-            onOpenNotificationSystemSettings = {
-                SystemSettingsHelper.openNotificationSettings(context)
-            },
-            onOpenBackgroundSystemSettings = {
-                SystemSettingsHelper.openBackgroundBatterySettings(context)
-            },
-            onCompleteInitialCalibration = { performBaselineCalibration ->
-                hasBgOptimizationExemption = SystemSettingsHelper.isIgnoringBatteryOptimizations(context)
-                if (isRobolectricTest || hasBgOptimizationExemption) {
-                    manualOpenScannerWizard = false
-                    hasDismissedOnboardingInSession = true
-                    viewModel.completeFirstLaunchCalibration(performBaselineCalibration)
-                }
-            },
-            isBackgroundAutoResetEnabled = uiState.settings.isBackgroundAutoResetEnabled,
-            onToggleBackgroundAutoReset = { viewModel.toggleBackgroundAutoReset(it) }
-        )
+        LiquidAmbientBackdrop(
+            isCharging = uiState.liveSnapshot.isCharging,
+            temperatureC = uiState.liveSnapshot.temperatureC
+        ) {
+            FirstLaunchCalibrationWizard(
+                snapshot = uiState.liveSnapshot,
+                designCapacityMah = uiState.settings.designCapacityMah,
+                onRequestNotificationRuntimePermission = requestNotificationRuntime,
+                onOpenNotificationSystemSettings = {
+                    SystemSettingsHelper.openNotificationSettings(context)
+                },
+                onOpenBackgroundSystemSettings = {
+                    SystemSettingsHelper.openBackgroundBatterySettings(context)
+                },
+                onCompleteInitialCalibration = { performBaselineCalibration ->
+                    hasBgOptimizationExemption = SystemSettingsHelper.isIgnoringBatteryOptimizations(context)
+                    if (isRobolectricTest || hasBgOptimizationExemption) {
+                        manualOpenScannerWizard = false
+                        hasDismissedOnboardingInSession = true
+                        viewModel.completeFirstLaunchCalibration(performBaselineCalibration)
+                    }
+                },
+                isBackgroundAutoResetEnabled = uiState.settings.isBackgroundAutoResetEnabled,
+                onToggleBackgroundAutoReset = { viewModel.toggleBackgroundAutoReset(it) }
+            )
+        }
         return
     }
 
@@ -347,43 +372,46 @@ fun BatteryGuruApp(
         )
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(theme.background)
+    LiquidAmbientBackdrop(
+        isCharging = uiState.liveSnapshot.isCharging,
+        temperatureC = uiState.liveSnapshot.temperatureC
     ) {
-        val isExpandedScreen = maxWidth >= 680.dp
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val isExpandedScreen = maxWidth >= 680.dp
 
-        Scaffold(
-            containerColor = theme.background,
-            contentWindowInsets = WindowInsets.safeDrawing,
-            topBar = {
-                BatteryGuruTopBar(
-                    uiState = uiState,
-                    onClickHealthBadge = { currentTabOrdinal = BatteryGuruDestination.HEALTH.ordinal },
-                    onOpenThemePicker = { showThemePickerDialog = true },
-                    onRefreshTelemetry = { viewModel.refreshNow() }
-                )
-            },
-            bottomBar = {
-                if (!isExpandedScreen) {
-                    FloatingCapsuleBottomBar(
-                        currentTab = currentTab,
-                        onSelectTab = { dest -> currentTabOrdinal = dest.ordinal }
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets.safeDrawing,
+                topBar = {
+                    BatteryGuruTopBar(
+                        uiState = uiState,
+                        isDockedMiniGaugeVisible = isDashboardHeroCollapsed && currentTab == BatteryGuruDestination.DASHBOARD,
+                        onClickHealthBadge = { currentTabOrdinal = BatteryGuruDestination.HEALTH.ordinal },
+                        onOpenThemePicker = { showThemePickerDialog = true },
+                        onRefreshTelemetry = { viewModel.refreshNow() }
                     )
+                },
+                bottomBar = {
+                    if (!isExpandedScreen) {
+                        FloatingCapsuleBottomBar(
+                            currentTab = currentTab,
+                            onSelectTab = { dest -> currentTabOrdinal = dest.ordinal }
+                        )
+                    }
                 }
-            }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (isExpandedScreen) {
-                    NavigationRail(
-                        containerColor = theme.surface,
-                        modifier = Modifier.fillMaxHeight()
-                    ) {
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (isExpandedScreen) {
+                        NavigationRail(
+                            containerColor = theme.surface.copy(alpha = 0.76f),
+                            modifier = Modifier.fillMaxHeight()
+                        ) {
                         BatteryGuruDestination.entries.forEach { dest ->
                             val selected = currentTab == dest
                             NavigationRailItem(
@@ -427,7 +455,9 @@ fun BatteryGuruApp(
                             uiState = uiState,
                             onNavigateToHealth = { currentTabOrdinal = BatteryGuruDestination.HEALTH.ordinal },
                             onNavigateToApps = { currentTabOrdinal = BatteryGuruDestination.APP_USAGE.ordinal },
-                            onNavigateToSettings = { currentTabOrdinal = BatteryGuruDestination.SETTINGS.ordinal }
+                            onNavigateToDeepSleep = { currentTabOrdinal = BatteryGuruDestination.DEEP_SLEEP.ordinal },
+                            onNavigateToSettings = { currentTabOrdinal = BatteryGuruDestination.SETTINGS.ordinal },
+                            onHeroCollapsedChange = { isDashboardHeroCollapsed = it }
                         )
                         BatteryGuruDestination.APP_USAGE -> AppUsageScreen(
                             uiState = uiState,
@@ -444,7 +474,9 @@ fun BatteryGuruApp(
                             uiState = uiState,
                             onOpenCalibrationDialog = { showCalibrationDialog = true },
                             onOpenDesignCapacityDialog = { showDesignCapacityDialog = true },
-                            onResetCalibrations = { viewModel.resetAllCalibrations() }
+                            onResetCalibrations = { viewModel.resetAllCalibrations() },
+                            onUpdateChargeLimit = { viewModel.updateChargeLimit(it) },
+                            onDeleteChargeSession = { viewModel.deleteChargeSession(it) }
                         )
                         BatteryGuruDestination.SETTINGS -> SettingsScreen(
                             uiState = uiState,
@@ -466,11 +498,13 @@ fun BatteryGuruApp(
             }
         }
     }
+    }
 }
 
 @Composable
 private fun BatteryGuruTopBar(
     uiState: BatteryGuruUiState,
+    isDockedMiniGaugeVisible: Boolean,
     onClickHealthBadge: () -> Unit,
     onOpenThemePicker: () -> Unit,
     onRefreshTelemetry: () -> Unit
@@ -483,11 +517,17 @@ private fun BatteryGuruTopBar(
         snap.isCharging -> theme.primaryAccent
         else -> theme.secondaryAccent
     }
+    val topBarGlassBrush = Brush.verticalGradient(
+        colors = listOf(
+            theme.surface.copy(alpha = if (theme.isDark) 0.82f else 0.90f),
+            theme.surface.copy(alpha = if (theme.isDark) 0.64f else 0.78f)
+        )
+    )
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(theme.background)
+            .background(topBarGlassBrush)
             .statusBarsPadding()
     ) {
         Row(
@@ -508,12 +548,29 @@ private fun BatteryGuruTopBar(
             ) {
                 BatteryGuruCrestLogo(size = 38.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = theme.textPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = theme.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        AnimatedVisibility(
+                            visible = isDockedMiniGaugeVisible,
+                            enter = fadeIn(tween(220)) + expandHorizontally(),
+                            exit = fadeOut(tween(180)) + shrinkHorizontally()
+                        ) {
+                            DockedMiniSocRingPill(
+                                socPercent = snap.socPercent,
+                                accentColor = statusDotColor,
+                                modifier = Modifier.testTag("docked_mini_soc_pill")
+                            )
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -524,15 +581,13 @@ private fun BatteryGuruTopBar(
                                 .clip(CircleShape)
                                 .background(statusDotColor)
                         )
-                        Text(
+                        RollingTelemetryText(
                             text = "${snap.socPercent}% • $sign${snap.currentNowMa} mA • ${
                                 String.format(Locale.US, "%.1f°C", snap.temperatureC)
                             }",
                             style = MaterialTheme.typography.labelSmall,
-                            fontFamily = JetBrainsMonoFontFamily,
                             color = theme.textSecondary,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
@@ -552,8 +607,12 @@ private fun BatteryGuruTopBar(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(theme.surfaceElevated)
-                            .border(1.dp, theme.outline.copy(alpha = 0.75f), CircleShape),
+                            .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                            .border(
+                                1.dp,
+                                Color.White.copy(alpha = if (theme.isDark) 0.18f else 0.7f),
+                                CircleShape
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -575,8 +634,12 @@ private fun BatteryGuruTopBar(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(theme.surfaceElevated)
-                            .border(1.dp, theme.outline.copy(alpha = 0.75f), CircleShape),
+                            .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                            .border(
+                                1.dp,
+                                Color.White.copy(alpha = if (theme.isDark) 0.18f else 0.7f),
+                                CircleShape
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -591,7 +654,56 @@ private fun BatteryGuruTopBar(
         }
         HorizontalDivider(
             thickness = 1.dp,
-            color = theme.outline.copy(alpha = 0.35f)
+            color = Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.55f)
+        )
+    }
+}
+
+@Composable
+private fun DockedMiniSocRingPill(
+    socPercent: Int,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val theme = LocalAppVisualTheme.current
+    val sweep = (socPercent.coerceIn(0, 100) / 100f) * 360f
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(accentColor.copy(alpha = 0.16f))
+            .border(1.dp, accentColor.copy(alpha = 0.45f), CircleShape)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeWidth = 2.2.dp.toPx()
+                drawArc(
+                    color = theme.outline.copy(alpha = 0.35f),
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(width = strokeWidth)
+                )
+                drawArc(
+                    color = accentColor,
+                    startAngle = -90f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Text(
+            text = "$socPercent%",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            fontFamily = JetBrainsMonoFontFamily,
+            color = accentColor,
+            fontWeight = FontWeight.ExtraBold
         )
     }
 }
@@ -611,23 +723,43 @@ private fun FloatingCapsuleBottomBar(
     val settingsTab = BatteryGuruDestination.SETTINGS
     val isSettingsSelected = currentTab == settingsTab
 
+    val glassCapsuleBrush = Brush.linearGradient(
+        colors = listOf(
+            theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.78f else 0.90f),
+            theme.surface.copy(alpha = if (theme.isDark) 0.72f else 0.86f)
+        )
+    )
+    val capsuleBorderBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = if (theme.isDark) 0.25f else 0.92f),
+            theme.outline.copy(alpha = 0.50f),
+            Color.White.copy(alpha = if (theme.isDark) 0.08f else 0.45f)
+        )
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(theme.background)
+            .background(Color.Transparent)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left Floating Precision Capsule (Dashboard, Apps, Sleep, Health)
+        // Left Floating Translucent Smoked-Glass Capsule (Dashboard, Apps, Sleep, Health)
         Row(
             modifier = Modifier
                 .weight(1f)
                 .clip(CircleShape)
-                .background(theme.surfaceElevated)
-                .border(1.dp, theme.outline.copy(alpha = 0.85f), CircleShape)
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .background(glassCapsuleBrush)
+                .border(1.dp, capsuleBorderBrush, CircleShape)
+                .padding(horizontal = 6.dp, vertical = 5.dp)
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = 0.78f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -645,6 +777,12 @@ private fun FloatingCapsuleBottomBar(
                         .padding(
                             horizontal = if (selected) 14.dp else 11.dp,
                             vertical = 10.dp
+                        )
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = 0.76f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
                         )
                         .testTag("nav_tab_${dest.routeId}"),
                     contentAlignment = Alignment.Center
@@ -673,19 +811,19 @@ private fun FloatingCapsuleBottomBar(
             }
         }
 
-        // Right Detached Circular Settings Button
+        // Right Detached Translucent Settings Orb
         Box(
             modifier = Modifier
                 .size(54.dp)
                 .clip(CircleShape)
                 .background(
-                    if (isSettingsSelected) theme.secondaryAccent
-                    else theme.surfaceElevated
+                    if (isSettingsSelected) Brush.linearGradient(listOf(theme.secondaryAccent, theme.secondaryAccent))
+                    else glassCapsuleBrush
                 )
                 .border(
                     1.dp,
-                    if (isSettingsSelected) theme.secondaryAccent
-                    else theme.outline.copy(alpha = 0.85f),
+                    if (isSettingsSelected) Brush.linearGradient(listOf(theme.secondaryAccent, theme.secondaryAccent))
+                    else capsuleBorderBrush,
                     CircleShape
                 )
                 .clickable { onSelectTab(settingsTab) }

@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +75,7 @@ fun ScreenTimeBatteryTrendCard(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalAppVisualTheme.current
+    val haptic = LocalHapticFeedback.current
     val snap = uiState.liveSnapshot
     val safeCapacityMah = uiState.settings.designCapacityMah.coerceAtLeast(1500)
     val baseDischargeMa = abs(snap.currentNowMa).coerceIn(260, 520)
@@ -378,7 +381,12 @@ fun ScreenTimeBatteryTrendCard(
                                     if (isSelected) theme.primaryAccent.copy(alpha = 0.08f)
                                     else Color.Transparent
                                 )
-                                .clickable { selectedDayIndex = index }
+                                .clickable {
+                                    if (selectedDayIndex != index) {
+                                        selectedDayIndex = index
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
                                 .padding(vertical = 2.dp)
                                 .testTag("screen_time_trend_bar_$index")
                         ) {

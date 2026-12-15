@@ -25,9 +25,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -45,7 +45,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -66,23 +65,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.telemetry.BatteryLossCalculator
 import com.example.data.usage.AppBatteryUsageItem
 import com.example.data.usage.AppDrainFilter
 import com.example.data.usage.AppUsageManager
 import com.example.data.usage.UsageTimeRange
 import com.example.ui.BatteryGuruUiState
+import com.example.ui.components.GlassModalSheetDialog
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.TelemetryCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAppVisualTheme
 import kotlinx.coroutines.delay
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -305,127 +303,75 @@ fun AppUsageScreen(
             }
         }
 
-        // 3. SOT Battery Lost vs. Deep Sleep Lost Overview Dual Cards
+        // 3. Slim SOT & Standby Summary Link Card (full breakdown moved to SOT & Sleep tab)
         item {
             val snap = uiState.liveSnapshot
             val designCap = uiState.settings.designCapacityMah.coerceAtLeast(2000)
             val usageTodayBarMs = usageSummary?.weeklyScreenTimeBars?.lastOrNull()?.screenTimeMs ?: 0L
-            val effectiveScreenOnMs = if (usageTodayBarMs > 0L) usageTodayBarMs else snap.realScreenOnTimeMs
-            val usedPercent = snap.usedPercentSinceLastCharge.coerceIn(0, 100)
+            val loss = BatteryLossCalculator.compute(
+                snap = snap,
+                usageTodayScreenOnMs = usageTodayBarMs,
+                designCapacityMah = designCap
+            )
+            val sotText = BatteryLossCalculator.formatLostPct(loss.sotLostPct)
+            val standbyText = BatteryLossCalculator.formatLostPct(loss.standbyLostPct)
 
-            val sotHours = effectiveScreenOnMs / 3_600_000f
-            val bgHours = snap.realBackgroundTimeMs / 3_600_000f
-            val screenOnDrainPctPerHr = if (snap.dischargeDrainPercentPerHour > 0.1f) {
-                snap.dischargeDrainPercentPerHour
-            } else {
-                ((abs(snap.currentNowMa).toFloat() / designCap.toFloat()) * 100f).coerceIn(4.0f, 32.0f)
-            }
-            val screenOffDrainPctPerHr = snap.standbyDrainPercentPerHour.coerceIn(0.20f, 3.20f)
-            val rawSotPctEst = sotHours * screenOnDrainPctPerHr
-            val rawBgPctEst = bgHours * screenOffDrainPctPerHr
-            val rawSumPct = (rawSotPctEst + rawBgPctEst).coerceAtLeast(0.01f)
-            val sotShare = when {
-                effectiveScreenOnMs <= 0L -> 0f
-                snap.realBackgroundTimeMs <= 0L -> 1f
-                else -> (rawSotPctEst / rawSumPct).coerceIn(0.05f, 0.96f)
-            }
-            val bgShare = (1f - sotShare).coerceIn(0f, 1f)
-            val sotLostPct = usedPercent * sotShare
-            val bgLostPct = usedPercent * bgShare
-
-            val totalDrainText = if (isCalculatingUsage) {
-                "-${String.format(Locale.US, "%.1f%%", sotLostPct)}"
-            } else {
-                String.format(Locale.US, "-%.1f%% · %.0fmAh", sotLostPct, usageSummary?.totalEstimatedDrainMah ?: 0f)
-            }
-            val totalScreenText = if (isCalculatingUsage) "Hardware SOT" else (usageSummary?.formattedTotalScreenTime ?: "0m")
-            val deepSleepPct = snap.deepSleepPercent.coerceIn(0f, 100f)
-
-            Row(
+            TelemetryCard(
+                cornerRadius = 18.dp,
+                contentPadding = 14.dp,
+                accentWashColor = theme.secondaryAccent,
+                onClick = onNavigateToDeepSleep,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("app_usage_deep_sleep_bg_drain_card"),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .testTag("app_usage_sot_standby_link_card")
             ) {
-                TelemetryCard(
-                    cornerRadius = 18.dp,
-                    contentPadding = 14.dp,
-                    accentWashColor = theme.primaryAccent,
-                    modifier = Modifier.weight(1f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Bolt,
-                            contentDescription = null,
-                            tint = theme.primaryAccent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "SOT Lost",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = theme.textPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(theme.secondaryAccent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Bedtime,
+                                contentDescription = null,
+                                tint = theme.secondaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "SOT $sotText · Standby $standbyText",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Deep sleep ${String.format(Locale.US, "%.0f%%", loss.deepSleepPercent)} · View full split in SOT & Sleep ›",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.secondaryAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    Text(
-                        text = totalDrainText,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        color = theme.primaryAccent,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "$totalScreenText active",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary,
-                        maxLines = 1
-                    )
-                }
 
-                TelemetryCard(
-                    cornerRadius = 18.dp,
-                    contentPadding = 14.dp,
-                    accentWashColor = theme.secondaryAccent,
-                    onClick = onNavigateToDeepSleep,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.HourglassTop,
-                            contentDescription = null,
-                            tint = theme.secondaryAccent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Standby Lost",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = theme.textPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Text(
-                        text = String.format(Locale.US, "-%.1f%% · %.0f%%", bgLostPct, deepSleepPct),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        color = theme.secondaryAccent,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${String.format(Locale.US, "%.2f%%/hr", screenOffDrainPctPerHr)} deep sleep ›",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    StatusPillBadge(
+                        text = "SOT & Sleep ›",
+                        color = theme.primaryAccent
                     )
                 }
             }
@@ -689,181 +635,165 @@ private fun AppDrainInspectorDialog(
 ) {
     val theme = LocalAppVisualTheme.current
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    GlassModalSheetDialog(
+        onDismiss = onDismiss,
+        modifier = Modifier.testTag("app_drain_inspector_dialog")
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .clip(RoundedCornerShape(24.dp))
-                .border(1.dp, theme.outline, RoundedCornerShape(24.dp))
-                .testTag("app_drain_inspector_dialog"),
-            color = theme.surface
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        AppIconBox(packageName = item.packageName, drawable = item.icon)
-                        Column {
-                            Text(
-                                text = item.appLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = theme.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = item.packageName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textMuted,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(theme.surfaceElevated)
-                            .testTag("close_app_inspector_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Close",
-                            tint = theme.textPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(theme.surfaceElevated)
-                        .border(
-                            1.dp,
-                            if (item.isHighBackgroundDrainer) theme.warningAccent.copy(alpha = 0.6f)
-                            else theme.primaryAccent.copy(alpha = 0.5f),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = if (item.isHighBackgroundDrainer) Icons.Filled.WarningAmber else Icons.Filled.Bolt,
-                        contentDescription = null,
-                        tint = if (item.isHighBackgroundDrainer) theme.warningAccent else theme.primaryAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "DRAIN CAUSE: ${item.drainCauseLabel.uppercase(Locale.US)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            color = if (item.isHighBackgroundDrainer) theme.warningAccent else theme.primaryAccent,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (item.isHighBackgroundDrainer) {
-                                "Ran background services for ${item.formattedBackgroundTime} (${item.backgroundDrainMah.roundToInt()} mAh). Restricting background usage reduces standby drain."
-                            } else {
-                                "Consumed ${String.format(Locale.US, "%.1f", item.estimatedDrainMah)} mAh (${String.format(Locale.US, "%.1f%%", item.batteryPercentConsumed)} of capacity) at ~${item.avgCurrentMa} mA (${String.format(Locale.US, "%.2f W", item.avgPowerWatts)})."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = theme.textSecondary
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    InspectorStatBox(
-                        label = "SCREEN-ON DRAIN",
-                        value = "${String.format(Locale.US, "%.1f", item.foregroundDrainMah)} mAh",
-                        sub = "${item.formattedTime} active",
-                        accent = theme.primaryAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                    InspectorStatBox(
-                        label = "BACKGROUND DRAIN",
-                        value = "${String.format(Locale.US, "%.1f", item.backgroundDrainMah)} mAh",
-                        sub = "${item.formattedBackgroundTime} service",
-                        accent = theme.warningAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    InspectorStatBox(
-                        label = "AVG CURRENT & POWER",
-                        value = "${item.avgCurrentMa} mA",
-                        sub = "${String.format(Locale.US, "%.2f W", item.avgPowerWatts)} avg load",
-                        accent = theme.secondaryAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                    InspectorStatBox(
-                        label = "WAKEUPS / LAUNCHES",
-                        value = "${item.launchCount}×",
-                        sub = item.categoryLabel,
-                        accent = theme.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                HorizontalDivider(color = theme.outline.copy(alpha = 0.4f))
-
-                Button(
-                    onClick = {
-                        onOpenSystemAppDetails()
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = theme.primaryAccent,
-                        contentColor = if (theme.isDark) Color(0xFF001F0E) else Color.White
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("open_app_system_settings_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.SettingsApplications,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                AppIconBox(packageName = item.packageName, drawable = item.icon)
+                Column {
                     Text(
-                        text = "Restrict Background / App Info in Android",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
+                        text = item.appLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = theme.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = item.packageName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.textMuted,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                    .testTag("close_app_inspector_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Close",
+                    tint = theme.textPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                .border(
+                    1.dp,
+                    if (item.isHighBackgroundDrainer) theme.warningAccent.copy(alpha = 0.6f)
+                    else theme.primaryAccent.copy(alpha = 0.5f),
+                    RoundedCornerShape(14.dp)
+                )
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (item.isHighBackgroundDrainer) Icons.Filled.WarningAmber else Icons.Filled.Bolt,
+                contentDescription = null,
+                tint = if (item.isHighBackgroundDrainer) theme.warningAccent else theme.primaryAccent,
+                modifier = Modifier.size(20.dp)
+            )
+            Column {
+                Text(
+                    text = "DRAIN CAUSE: ${item.drainCauseLabel.uppercase(Locale.US)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = if (item.isHighBackgroundDrainer) theme.warningAccent else theme.primaryAccent,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (item.isHighBackgroundDrainer) {
+                        "Ran background services for ${item.formattedBackgroundTime} (${item.backgroundDrainMah.roundToInt()} mAh). Restricting background usage reduces standby drain."
+                    } else {
+                        "Consumed ${String.format(Locale.US, "%.1f", item.estimatedDrainMah)} mAh (${String.format(Locale.US, "%.1f%%", item.batteryPercentConsumed)} of capacity) at ~${item.avgCurrentMa} mA (${String.format(Locale.US, "%.2f W", item.avgPowerWatts)})."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            InspectorStatBox(
+                label = "SCREEN-ON DRAIN",
+                value = "${String.format(Locale.US, "%.1f", item.foregroundDrainMah)} mAh",
+                sub = "${item.formattedTime} active",
+                accent = theme.primaryAccent,
+                modifier = Modifier.weight(1f)
+            )
+            InspectorStatBox(
+                label = "BACKGROUND DRAIN",
+                value = "${String.format(Locale.US, "%.1f", item.backgroundDrainMah)} mAh",
+                sub = "${item.formattedBackgroundTime} service",
+                accent = theme.warningAccent,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            InspectorStatBox(
+                label = "AVG CURRENT & POWER",
+                value = "${item.avgCurrentMa} mA",
+                sub = "${String.format(Locale.US, "%.2f W", item.avgPowerWatts)} avg load",
+                accent = theme.secondaryAccent,
+                modifier = Modifier.weight(1f)
+            )
+            InspectorStatBox(
+                label = "WAKEUPS / LAUNCHES",
+                value = "${item.launchCount}×",
+                sub = item.categoryLabel,
+                accent = theme.textPrimary,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        HorizontalDivider(color = theme.outline.copy(alpha = 0.4f))
+
+        Button(
+            onClick = {
+                onOpenSystemAppDetails()
+                onDismiss()
+            },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = theme.primaryAccent,
+                contentColor = if (theme.isDark) Color(0xFF001F0E) else Color.White
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("open_app_system_settings_btn")
+        ) {
+            Icon(
+                imageVector = Icons.Filled.SettingsApplications,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Restrict Background / App Info in Android",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

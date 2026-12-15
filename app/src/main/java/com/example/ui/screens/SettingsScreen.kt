@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,9 +28,9 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SettingsApplications
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -62,6 +64,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.repository.TelemetryBenchMode
 import com.example.data.usage.AppUsageManager
 import com.example.ui.BatteryGuruUiState
+import com.example.ui.components.GlassModalSheetDialog
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.SystemSettingsHelper
@@ -120,26 +123,31 @@ fun SettingsScreen(
     }
 
     if (showResetConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showResetConfirmDialog = false },
-            containerColor = theme.surface,
-            shape = RoundedCornerShape(24.dp),
-            title = {
-                Text(
-                    text = "Reset Calibration Data?",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = theme.textPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = "This will clear all logged charge sessions and reset battery health calculation back to \"Calculating…\".",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = theme.textSecondary
-                )
-            },
-            confirmButton = {
+        GlassModalSheetDialog(
+            onDismiss = { showResetConfirmDialog = false },
+            modifier = Modifier.testTag("reset_calibration_confirm_dialog")
+        ) {
+            Text(
+                text = "Reset Calibration Data?",
+                style = MaterialTheme.typography.titleLarge,
+                color = theme.textPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "This will clear all logged charge sessions and reset battery health calculation back to \"Calculating…\".",
+                style = MaterialTheme.typography.bodyMedium,
+                color = theme.textSecondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextButton(
+                    onClick = { showResetConfirmDialog = false },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancel", color = theme.textSecondary)
+                }
                 Button(
                     onClick = {
                         onResetCalibrations()
@@ -148,17 +156,16 @@ fun SettingsScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = theme.dangerAccent,
                         contentColor = Color.White
-                    )
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("confirm_reset_calibrations_btn")
                 ) {
-                    Text("Reset All")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirmDialog = false }) {
-                    Text("Cancel", color = theme.textSecondary)
+                    Text("Reset All", fontWeight = FontWeight.Bold)
                 }
             }
-        )
+        }
     }
 
     LazyColumn(
@@ -619,6 +626,74 @@ fun SettingsScreen(
                                     .testTag("charge_limit_$limit")
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // 5. Diagnostics & Charger Bench Simulation
+        item {
+            val isSimulated = uiState.benchMode != TelemetryBenchMode.LIVE_HARDWARE
+            TelemetryCard(
+                cornerRadius = 20.dp,
+                contentPadding = 16.dp,
+                accentBorderColor = if (isSimulated) theme.warningAccent.copy(alpha = 0.45f) else null
+            ) {
+                SectionHeaderRow(
+                    icon = Icons.Filled.Speed,
+                    eyebrow = "DIAGNOSTICS BENCH",
+                    title = "Sensor & Charger Source",
+                    iconTint = if (isSimulated) theme.warningAccent else theme.secondaryAccent,
+                    trailing = {
+                        StatusPillBadge(
+                            text = if (isSimulated) "SIMULATED" else "LIVE SENSOR",
+                            color = if (isSimulated) theme.warningAccent else theme.primaryAccent,
+                            showDot = true
+                        )
+                    }
+                )
+
+                Text(
+                    text = "Switch between live Android BatteryManager sensors or simulated charger profiles to test gauges, curves, and thermal alerts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TelemetryBenchMode.entries.forEach { mode ->
+                        val isSelected = uiState.benchMode == mode
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onSelectBenchMode(mode) },
+                            label = {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = if (mode == TelemetryBenchMode.LIVE_HARDWARE) {
+                                    theme.primaryAccent.copy(alpha = 0.22f)
+                                } else {
+                                    theme.warningAccent.copy(alpha = 0.22f)
+                                },
+                                selectedLabelColor = if (mode == TelemetryBenchMode.LIVE_HARDWARE) {
+                                    theme.primaryAccent
+                                } else {
+                                    theme.warningAccent
+                                },
+                                containerColor = theme.surfaceElevated,
+                                labelColor = theme.textSecondary
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("bench_mode_${mode.name}")
+                        )
                     }
                 }
             }

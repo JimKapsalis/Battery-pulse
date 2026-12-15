@@ -103,6 +103,23 @@ enum class AppVisualTheme(
         textPrimary = Color(0xFF0B1929),
         textSecondary = Color(0xFF425B76),
         textMuted = Color(0xFF738AA3)
+    ),
+    PURE_GLASS_OLED(
+        id = "pure_glass_oled",
+        title = "Pure Glass OLED",
+        subtitle = "True #000000 AMOLED & Smoked Glass",
+        isDark = true,
+        background = Color(0xFF000000),
+        surface = Color(0xFF0A0F14),
+        surfaceElevated = Color(0xFF131B24),
+        outline = Color(0xFF28384A),
+        primaryAccent = Color(0xFF00F59B),
+        secondaryAccent = Color(0xFF38D9FF),
+        warningAccent = Color(0xFFFFC233),
+        dangerAccent = Color(0xFFFF477E),
+        textPrimary = Color(0xFFF7FBFF),
+        textSecondary = Color(0xFF9EB3C9),
+        textMuted = Color(0xFF5E7389)
     );
 
     companion object {

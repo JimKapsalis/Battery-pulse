@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -11,6 +12,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.glance.appwidget.updateAll
 import com.example.data.local.BatteryDao
 import com.example.data.local.BatteryDatabase
 import com.example.data.local.ChargeSessionEntity
@@ -167,6 +169,8 @@ class BatteryRepository private constructor(
         val doneSync = fastBootPrefs.getBoolean("first_launch_calibrating_v3_done", false)
         val themeSync = fastBootPrefs.getString("selected_theme_id", "volt_emerald") ?: "volt_emerald"
         val capSync = fastBootPrefs.getInt("design_capacity_mah", autoDetectedDesignMah)
+        val thermalSync = fastBootPrefs.getFloat("thermal_alert_c", 40.0f).coerceIn(33f, 50f)
+        val chargeLimitSync = fastBootPrefs.getInt("charge_limit_percent", 85).coerceIn(60, 100)
         val refreshSync = fastBootPrefs.getInt("refresh_interval_seconds", 3).let {
             if (it in listOf(1, 3, 5, 10)) it else 3
         }
@@ -176,15 +180,15 @@ class BatteryRepository private constructor(
         hardwareReader.setAutoResetEnabled(autoResetSync)
         return UserBatterySettings(
             designCapacityMah = capSync,
-            thermalAlertThresholdC = 40.0f,
-            chargeLimitAlertPercent = 85,
+            thermalAlertThresholdC = thermalSync,
+            chargeLimitAlertPercent = chargeLimitSync,
             isBackgroundServiceEnabled = bgSync,
             hasCompletedFirstLaunchCalibration = doneSync,
             selectedThemeId = themeSync,
             refreshIntervalSeconds = refreshSync,
             isNotificationsEnabled = notifSync,
             isBackgroundAutoResetEnabled = autoResetSync
-        )
+        ).also { cachedUserSettings = it }
     }
 
     val userSettings: Flow<UserBatterySettings> = appContext.batteryDataStore.data
@@ -195,12 +199,20 @@ class BatteryRepository private constructor(
             val themeId = prefs[KEY_SELECTED_THEME_ID]
                 ?: fastBootPrefs.getString("selected_theme_id", "volt_emerald")
                 ?: "volt_emerald"
-            val designMah = prefs[KEY_DESIGN_CAPACITY_MAH] ?: autoDetectedDesignMah
-            val refreshSec = (prefs[KEY_REFRESH_INTERVAL_SECONDS] ?: 3).let {
+            val designMah = prefs[KEY_DESIGN_CAPACITY_MAH]
+                ?: fastBootPrefs.getInt("design_capacity_mah", autoDetectedDesignMah)
+            val thermalAlertC = (prefs[KEY_THERMAL_ALERT_C]
+                ?: fastBootPrefs.getFloat("thermal_alert_c", 40.0f)).coerceIn(33f, 50f)
+            val chargeLimitPct = (prefs[KEY_CHARGE_LIMIT_PERCENT]
+                ?: fastBootPrefs.getInt("charge_limit_percent", 85)).coerceIn(60, 100)
+            val refreshSec = (prefs[KEY_REFRESH_INTERVAL_SECONDS]
+                ?: fastBootPrefs.getInt("refresh_interval_seconds", 3)).let {
                 if (it in listOf(1, 3, 5, 10)) it else 3
             }
-            val bgEnabled = prefs[KEY_BG_SERVICE_ENABLED] ?: true
-            val notifEnabled = prefs[KEY_NOTIFICATIONS_ENABLED] ?: true
+            val bgEnabled = prefs[KEY_BG_SERVICE_ENABLED]
+                ?: fastBootPrefs.getBoolean("bg_service_enabled", true)
+            val notifEnabled = prefs[KEY_NOTIFICATIONS_ENABLED]
+                ?: fastBootPrefs.getBoolean("notifications_enabled", true)
             val autoResetEnabled = prefs[KEY_BG_AUTO_RESET_ENABLED]
                 ?: fastBootPrefs.getBoolean("bg_auto_reset_enabled", true)
             hardwareReader.setAutoResetEnabled(autoResetEnabled)
@@ -211,8 +223,8 @@ class BatteryRepository private constructor(
 
             UserBatterySettings(
                 designCapacityMah = designMah,
-                thermalAlertThresholdC = prefs[KEY_THERMAL_ALERT_C] ?: 40.0f,
-                chargeLimitAlertPercent = prefs[KEY_CHARGE_LIMIT_PERCENT] ?: 85,
+                thermalAlertThresholdC = thermalAlertC,
+                chargeLimitAlertPercent = chargeLimitPct,
                 isBackgroundServiceEnabled = bgEnabled,
                 hasCompletedFirstLaunchCalibration = firstLaunchDone,
                 selectedThemeId = themeId,
@@ -689,14 +701,16 @@ class BatteryRepository private constructor(
     suspend fun updateThermalAlertThreshold(thresholdC: Float) {
         val clamped = thresholdC.coerceIn(33f, 50f)
         cachedUserSettings = cachedUserSettings.copy(thermalAlertThresholdC = clamped)
+        fastBootPrefs.edit().putFloat("thermal_alert_c", clamped).apply()
         appContext.batteryDataStore.edit { prefs ->
             prefs[KEY_THERMAL_ALERT_C] = clamped
         }
     }
 
     suspend fun updateChargeLimitAlert(limitPercent: Int) {
-        val clamped = limitPercent.coerceIn(70, 100)
+        val clamped = limitPercent.coerceIn(60, 100)
         cachedUserSettings = cachedUserSettings.copy(chargeLimitAlertPercent = clamped)
+        fastBootPrefs.edit().putInt("charge_limit_percent", clamped).apply()
         appContext.batteryDataStore.edit { prefs ->
             prefs[KEY_CHARGE_LIMIT_PERCENT] = clamped
         }
@@ -724,6 +738,7 @@ class BatteryRepository private constructor(
         appContext.batteryDataStore.edit { prefs ->
             prefs[KEY_SELECTED_THEME_ID] = themeId
         }
+        updateHomeWidgetAsync()
     }
 
     suspend fun setRefreshIntervalSeconds(seconds: Int) {
@@ -760,6 +775,17 @@ class BatteryRepository private constructor(
         AppUsageManager.onSessionAutoReset()
         AppUsageManager.trimMemory()
         refreshLiveTelemetry(isScreenInteractive = true)
+        updateHomeWidgetAsync()
+    }
+
+    fun updateHomeWidgetAsync() {
+        if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return
+        scope.launch {
+            try {
+                com.example.widget.BatteryPulseWidget().updateAll(appContext)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     companion object {

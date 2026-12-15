@@ -22,11 +22,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -34,20 +39,25 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.local.ChargeSessionEntity
 import com.example.data.local.ThermalSampleEntity
 import com.example.data.repository.BatteryHealthCalculationState
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAppVisualTheme
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -72,10 +82,10 @@ fun BatteryGuruCrestLogo(
 }
 
 /**
- * Precision Instrument Circular Battery Hub Gauge:
- * - Outer precision 48-tick calibrated bezel (eco-static: 0fps idle GPU drain)
- * - Soft ambient radial halo + crisp dark obsidian track
- * - Dual-layer neon progress arc with inner live power & current readout
+ * Liquid-Glass Precision Battery Hub Gauge:
+ * - Outer precision 48-tick calibrated bezel
+ * - Translucent smoked-glass inner instrument disc with dual-sine fluid wave fill
+ * - Foreground-only charging micro-particles & rolling odometer SoC counter (0.0% idle drain)
  */
 @Composable
 fun ElectricCoreGauge(
@@ -91,6 +101,9 @@ fun ElectricCoreGauge(
     showInnerFlowPill: Boolean = diameter >= 190.dp
 ) {
     val theme = LocalAppVisualTheme.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isRobolectric = remember { isRobolectricEnvironment() }
+
     val animatedSoc by animateFloatAsState(
         targetValue = socPercent.coerceIn(0, 100).toFloat(),
         animationSpec = spring(
@@ -99,6 +112,23 @@ fun ElectricCoreGauge(
         ),
         label = "soc_sweep"
     )
+
+    var wavePhase by remember { mutableFloatStateOf(0.8f) }
+    var particleTime by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(lifecycleOwner, isCharging, isRobolectric) {
+        if (isRobolectric) return@LaunchedEffect
+        val speedStep = if (isCharging) 0.14f else 0.065f
+        while (true) {
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                wavePhase = (wavePhase + speedStep) % (2f * PI.toFloat())
+                if (isCharging) {
+                    particleTime = (particleTime + 0.024f) % 1000f
+                }
+            }
+            delay(33L) // ~30fps liquid wave while active, 0% when paused/stopped
+        }
+    }
 
     val ringColor = when {
         temperatureC >= 42f -> theme.dangerAccent
@@ -128,13 +158,14 @@ fun ElectricCoreGauge(
             val radius = outerTickRadius - majorTickLen - (4.5.dp * scale).toPx() - (strokeWidth * 0.55f)
             val arcTopLeft = Offset(cx - radius, cy - radius)
             val arcSize = Size(radius * 2f, radius * 2f)
+            val innerDiscRadius = (radius - strokeWidth * 0.68f).coerceAtLeast(4f)
 
             // Ambient radial halo
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        ringColor.copy(alpha = 0.03f),
-                        ringColor.copy(alpha = 0.14f),
+                        ringColor.copy(alpha = 0.04f),
+                        ringColor.copy(alpha = 0.16f),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
@@ -159,7 +190,7 @@ fun ElectricCoreGauge(
                 val isActiveTick = i <= activeTicks && animatedSoc > 0f
                 drawLine(
                     color = if (isActiveTick) {
-                        ringColor.copy(alpha = if (isMajor) 0.9f else 0.55f)
+                        ringColor.copy(alpha = if (isMajor) 0.95f else 0.58f)
                     } else {
                         theme.outline.copy(alpha = if (isMajor) 0.65f else 0.30f)
                     },
@@ -170,11 +201,108 @@ fun ElectricCoreGauge(
                 )
             }
 
-            // Inner obsidian instrument disc
+            // Inner translucent smoked-glass instrument disc
             drawCircle(
-                color = theme.background.copy(alpha = if (theme.isDark) 0.82f else 0.90f),
-                radius = (radius - strokeWidth * 0.65f).coerceAtLeast(4f),
+                color = theme.surface.copy(alpha = if (theme.isDark) 0.62f else 0.78f),
+                radius = innerDiscRadius,
                 center = Offset(cx, cy)
+            )
+
+            // Dual-Sine Liquid Battery Level Wave + Charging Electron Bubbles
+            val discClipPath = Path().apply {
+                addOval(
+                    Rect(
+                        left = cx - innerDiscRadius,
+                        top = cy - innerDiscRadius,
+                        right = cx + innerDiscRadius,
+                        bottom = cy + innerDiscRadius
+                    )
+                )
+            }
+            val fillFrac = (animatedSoc / 100f).coerceIn(0.03f, 0.98f)
+            val discTop = cy - innerDiscRadius
+            val discBottom = cy + innerDiscRadius
+            val surfaceY = discBottom - (fillFrac * innerDiscRadius * 2f)
+            val flowStrength = ((abs(currentMa) / 2500f).coerceIn(0.25f, 1.0f))
+            val waveAmp = (4.5.dp * scale).toPx() * (if (isCharging) 1.25f else 0.7f) * flowStrength
+
+            clipPath(discClipPath) {
+                // Back secondary translucent wave
+                val backWave = Path().apply {
+                    moveTo(cx - innerDiscRadius, discBottom)
+                    val steps = 28
+                    for (s in 0..steps) {
+                        val t = s.toFloat() / steps
+                        val x = (cx - innerDiscRadius) + (t * innerDiscRadius * 2f)
+                        val y = surfaceY + sin((t * 2.2f * PI.toFloat()) + wavePhase + 1.9f) * (waveAmp * 0.85f)
+                        lineTo(x, y)
+                    }
+                    lineTo(cx + innerDiscRadius, discBottom)
+                    close()
+                }
+                drawPath(
+                    path = backWave,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            secondaryRingColor.copy(alpha = 0.16f),
+                            ringColor.copy(alpha = 0.08f)
+                        ),
+                        startY = surfaceY,
+                        endY = discBottom
+                    )
+                )
+
+                // Front primary liquid wave
+                val frontWave = Path().apply {
+                    moveTo(cx - innerDiscRadius, discBottom)
+                    val steps = 28
+                    for (s in 0..steps) {
+                        val t = s.toFloat() / steps
+                        val x = (cx - innerDiscRadius) + (t * innerDiscRadius * 2f)
+                        val y = surfaceY + sin((t * 2.6f * PI.toFloat()) - wavePhase) * waveAmp
+                        lineTo(x, y)
+                    }
+                    lineTo(cx + innerDiscRadius, discBottom)
+                    close()
+                }
+                drawPath(
+                    path = frontWave,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            ringColor.copy(alpha = 0.30f),
+                            ringColor.copy(alpha = 0.14f)
+                        ),
+                        startY = surfaceY,
+                        endY = discBottom
+                    )
+                )
+
+                // Electron rising energy micro-particles while actively charging in foreground
+                if (isCharging && !isRobolectric) {
+                    val particleOffsets = listOf(0.18f, 0.34f, 0.50f, 0.67f, 0.82f)
+                    particleOffsets.forEachIndexed { idx, xRatio ->
+                        val progress = ((particleTime * (0.65f + idx * 0.11f) + idx * 0.23f) % 1f)
+                        val px = (cx - innerDiscRadius * 0.72f) +
+                            (xRatio * innerDiscRadius * 1.44f) +
+                            sin(progress * 6f + idx) * (3.dp * scale).toPx()
+                        val py = discBottom - (progress * (discBottom - surfaceY).coerceAtLeast(16f))
+                        if (py >= surfaceY + 4f) {
+                            drawCircle(
+                                color = Color.White.copy(alpha = (1f - progress) * 0.42f),
+                                radius = (2.1.dp * scale).toPx(),
+                                center = Offset(px, py)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Crisp specular rim on inner glass disc
+            drawCircle(
+                color = Color.White.copy(alpha = if (theme.isDark) 0.10f else 0.55f),
+                radius = innerDiscRadius,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.dp.toPx())
             )
 
             // 360° Track ring
@@ -219,7 +347,7 @@ fun ElectricCoreGauge(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(horizontal = (24.dp * scale))
         ) {
-            Text(
+            RollingTelemetryText(
                 text = "$socPercent%",
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontSize = percentFontSp,
@@ -258,11 +386,11 @@ fun ElectricCoreGauge(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(theme.surfaceElevated)
-                        .border(1.dp, ringColor.copy(alpha = 0.35f), CircleShape)
+                        .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                        .border(1.dp, ringColor.copy(alpha = 0.40f), CircleShape)
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text(
+                    RollingTelemetryText(
                         text = "$sign${currentMa}mA · ${String.format(Locale.US, "%.1fW", powerWatts)}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = pillFontSp,
@@ -291,7 +419,7 @@ fun HealthCalibrationDial(
     val theme = LocalAppVisualTheme.current
 
     Box(
-        modifier = modifier.size(164.dp),
+        modifier = modifier.size(148.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -299,9 +427,9 @@ fun HealthCalibrationDial(
             val h = size.height
             val cx = w / 2f
             val cy = h / 2f
-            val stroke = 11.dp.toPx()
-            val outerR = (minOf(w, h) / 2f) - 3.dp.toPx()
-            val r = outerR - stroke * 1.35f
+            val stroke = 9.dp.toPx()
+            val outerR = (minOf(w, h) / 2f) - 2.5.dp.toPx()
+            val r = outerR - 5.dp.toPx() - 4.dp.toPx() - (stroke * 0.55f)
 
             val ratio = when (healthState) {
                 is BatteryHealthCalculationState.Calculating ->
@@ -323,7 +451,8 @@ fun HealthCalibrationDial(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        arcColor.copy(alpha = 0.16f),
+                        arcColor.copy(alpha = 0.03f),
+                        arcColor.copy(alpha = 0.15f),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
@@ -338,22 +467,29 @@ fun HealthCalibrationDial(
             val litTicks = (ratio * ticks).roundToInt()
             for (i in 0 until ticks) {
                 val angleRad = ((i * (360f / ticks)) - 90f) * (PI / 180.0)
-                val len = if (i % 9 == 0) 5.dp.toPx() else 2.5.dp.toPx()
+                val len = if (i % 9 == 0) 4.5.dp.toPx() else 2.2.dp.toPx()
                 val sx = cx + (cos(angleRad) * (outerR - len)).toFloat()
                 val sy = cy + (sin(angleRad) * (outerR - len)).toFloat()
                 val ex = cx + (cos(angleRad) * outerR).toFloat()
                 val ey = cy + (sin(angleRad) * outerR).toFloat()
                 drawLine(
-                    color = if (i <= litTicks) arcColor.copy(alpha = 0.7f) else theme.outline.copy(alpha = 0.3f),
+                    color = if (i <= litTicks) arcColor.copy(alpha = 0.72f) else theme.outline.copy(alpha = 0.28f),
                     start = Offset(sx, sy),
                     end = Offset(ex, ey),
-                    strokeWidth = 1.4.dp.toPx(),
+                    strokeWidth = 1.3.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
 
+            // Inner instrument disc
             drawCircle(
-                color = theme.outline.copy(alpha = 0.32f),
+                color = theme.background.copy(alpha = if (theme.isDark) 0.82f else 0.90f),
+                radius = (r - stroke * 0.65f).coerceAtLeast(4f),
+                center = Offset(cx, cy)
+            )
+
+            drawCircle(
+                color = theme.outline.copy(alpha = 0.30f),
                 radius = r,
                 center = Offset(cx, cy),
                 style = Stroke(width = stroke)
@@ -361,13 +497,13 @@ fun HealthCalibrationDial(
 
             val sweep = ratio * 360f
             drawArc(
-                color = arcColor.copy(alpha = 0.24f),
+                color = arcColor.copy(alpha = 0.22f),
                 startAngle = -90f,
                 sweepAngle = sweep,
                 useCenter = false,
                 topLeft = Offset(cx - r, cy - r),
                 size = Size(r * 2, r * 2),
-                style = Stroke(width = stroke * 1.65f, cap = StrokeCap.Round)
+                style = Stroke(width = stroke * 1.55f, cap = StrokeCap.Round)
             )
             drawArc(
                 color = arcColor,
@@ -382,22 +518,26 @@ fun HealthCalibrationDial(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(14.dp)
+            modifier = Modifier.padding(horizontal = 20.dp)
         ) {
             when (healthState) {
                 is BatteryHealthCalculationState.Calculating -> {
                     Text(
                         text = "Good",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = theme.textPrimary
+                        color = theme.textPrimary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Text(
-                        text = "Calculating…",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "CALIBRATING",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         fontFamily = JetBrainsMonoFontFamily,
                         color = theme.secondaryAccent,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
                 is BatteryHealthCalculationState.Calibrated -> {
@@ -408,17 +548,24 @@ fun HealthCalibrationDial(
                     }
                     Text(
                         text = String.format(Locale.US, "%.0f%%", healthState.healthPercent),
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 26.sp,
+                            lineHeight = 30.sp
+                        ),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.ExtraBold,
-                        color = theme.primaryAccent
+                        color = theme.primaryAccent,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Text(
                         text = shortWord.uppercase(Locale.US),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                         fontFamily = JetBrainsMonoFontFamily,
                         color = theme.textSecondary,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -619,15 +766,14 @@ fun PerChargeCapacityBarChart(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "Calculating…",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            color = theme.secondaryAccent,
-                            fontWeight = FontWeight.Bold
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassShimmerPill(
+                            label = "Calibrating Capacity…",
+                            accentColor = theme.secondaryAccent
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "Charge ≥15% ΔSoC or tap 'Recalibrate Battery' below to plot real capacity.",
                             style = MaterialTheme.typography.bodySmall,

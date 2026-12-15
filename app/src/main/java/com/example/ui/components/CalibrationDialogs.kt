@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -79,173 +78,182 @@ fun RecordCalibrationChargeDialog(
     } else null
     val previewHealthPct = previewEstimatedCapacity?.let { (it / designCapacityMah.toFloat()) * 100f }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = theme.surface,
-        titleContentColor = theme.textPrimary,
-        textContentColor = theme.textSecondary,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Calibrate Per-Charge Health",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = theme.textPrimary,
-                    fontWeight = FontWeight.Bold
+    GlassModalSheetDialog(onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "COULOMB CALIBRATION",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = JetBrainsMonoFontFamily,
+                color = theme.secondaryAccent,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Calibrate Per-Charge Health",
+                style = MaterialTheme.typography.titleLarge,
+                color = theme.textPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Log a completed charge cycle (≥15% ΔSoC) for coulomb capacity calibration",
+                style = MaterialTheme.typography.bodySmall,
+                color = theme.textSecondary
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = "QUICK PRESETS",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = JetBrainsMonoFontFamily,
+                color = theme.secondaryAccent,
+                fontWeight = FontWeight.Bold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = startSoc == 15 && endSoc == 90,
+                    onClick = {
+                        startSoc = 15
+                        endSoc = 90
+                        val mah = ((75 / 100f) * designCapacityMah * 0.96f).roundToInt()
+                        chargedMahText = mah.toString()
+                        chargerType = "AC Fast Charger"
+                    },
+                    label = { Text("15% → 90% (96%)") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = theme.primaryAccent.copy(alpha = 0.2f),
+                        selectedLabelColor = theme.primaryAccent
+                    )
                 )
-                Text(
-                    text = "Log a completed charge cycle (≥15% ΔSoC) for coulomb capacity calibration",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = theme.textSecondary
+                FilterChip(
+                    selected = startSoc == 10 && endSoc == 100,
+                    onClick = {
+                        startSoc = 10
+                        endSoc = 100
+                        val mah = ((90 / 100f) * designCapacityMah * 0.935f).roundToInt()
+                        chargedMahText = mah.toString()
+                        chargerType = "USB-PD SuperFast"
+                    },
+                    label = { Text("10% → 100% Full") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = theme.secondaryAccent.copy(alpha = 0.2f),
+                        selectedLabelColor = theme.secondaryAccent
+                    )
                 )
             }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Start: $startSoc%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = theme.textPrimary
+                    )
+                    Text(
+                        text = "End: $endSoc% (Δ +$deltaSoc%)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = theme.primaryAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Slider(
+                    value = startSoc.toFloat(),
+                    onValueChange = { startSoc = it.roundToInt().coerceAtMost(endSoc - 5) },
+                    valueRange = 1f..85f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = theme.secondaryAccent,
+                        activeTrackColor = theme.secondaryAccent
+                    )
+                )
+                Slider(
+                    value = endSoc.toFloat(),
+                    onValueChange = { endSoc = it.roundToInt().coerceAtLeast(startSoc + 5) },
+                    valueRange = 20f..100f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = theme.primaryAccent,
+                        activeTrackColor = theme.primaryAccent
+                    )
+                )
+            }
+
+            OutlinedTextField(
+                value = chargedMahText,
+                onValueChange = { input ->
+                    if (input.all { it.isDigit() || it == '.' }) {
+                        chargedMahText = input
+                    }
+                },
+                label = { Text("Coulomb Input Charged (mAh)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = theme.primaryAccent,
+                    unfocusedBorderColor = theme.outline,
+                    focusedTextColor = theme.textPrimary,
+                    unfocusedTextColor = theme.textPrimary
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("calibration_mah_input")
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(theme.surfaceElevated.copy(alpha = 0.72f))
+                    .border(1.dp, theme.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .padding(12.dp)
+            ) {
                 Text(
-                    text = "QUICK PRESETS",
+                    text = "PER-CHARGE CALCULATION PREVIEW",
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = JetBrainsMonoFontFamily,
                     color = theme.secondaryAccent,
                     fontWeight = FontWeight.Bold
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterChip(
-                        selected = startSoc == 15 && endSoc == 90,
-                        onClick = {
-                            startSoc = 15
-                            endSoc = 90
-                            val mah = ((75 / 100f) * designCapacityMah * 0.96f).roundToInt()
-                            chargedMahText = mah.toString()
-                            chargerType = "AC Fast Charger"
-                        },
-                        label = { Text("15% → 90% (96%)") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = theme.primaryAccent.copy(alpha = 0.2f),
-                            selectedLabelColor = theme.primaryAccent
-                        )
-                    )
-                    FilterChip(
-                        selected = startSoc == 10 && endSoc == 100,
-                        onClick = {
-                            startSoc = 10
-                            endSoc = 100
-                            val mah = ((90 / 100f) * designCapacityMah * 0.935f).roundToInt()
-                            chargedMahText = mah.toString()
-                            chargerType = "USB-PD SuperFast"
-                        },
-                        label = { Text("10% → 100% Full") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = theme.secondaryAccent.copy(alpha = 0.2f),
-                            selectedLabelColor = theme.secondaryAccent
-                        )
-                    )
-                }
-
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Start: $startSoc%",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            color = theme.textPrimary
-                        )
-                        Text(
-                            text = "End: $endSoc% (Δ +$deltaSoc%)",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            color = theme.primaryAccent,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Slider(
-                        value = startSoc.toFloat(),
-                        onValueChange = { startSoc = it.roundToInt().coerceAtMost(endSoc - 5) },
-                        valueRange = 1f..85f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = theme.secondaryAccent,
-                            activeTrackColor = theme.secondaryAccent
-                        )
-                    )
-                    Slider(
-                        value = endSoc.toFloat(),
-                        onValueChange = { endSoc = it.roundToInt().coerceAtLeast(startSoc + 5) },
-                        valueRange = 20f..100f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = theme.primaryAccent,
-                            activeTrackColor = theme.primaryAccent
-                        )
-                    )
-                }
-
-                OutlinedTextField(
-                    value = chargedMahText,
-                    onValueChange = { input ->
-                        if (input.all { it.isDigit() || it == '.' }) {
-                            chargedMahText = input
-                        }
-                    },
-                    label = { Text("Coulomb Input Charged (mAh)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = theme.primaryAccent,
-                        unfocusedBorderColor = theme.outline,
-                        focusedTextColor = theme.textPrimary,
-                        unfocusedTextColor = theme.textPrimary
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("calibration_mah_input")
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(theme.surfaceElevated)
-                        .border(1.dp, theme.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                        .padding(12.dp)
-                ) {
+                Spacer(modifier = Modifier.height(4.dp))
+                if (previewEstimatedCapacity != null && previewHealthPct != null) {
                     Text(
-                        text = "PER-CHARGE CALCULATION PREVIEW",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = String.format(
+                            Locale.US,
+                            "Est. Capacity: %d mAh  •  Health: %.1f%%",
+                            previewEstimatedCapacity.roundToInt(),
+                            previewHealthPct
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
                         fontFamily = JetBrainsMonoFontFamily,
-                        color = theme.secondaryAccent,
+                        color = theme.primaryAccent,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    if (previewEstimatedCapacity != null && previewHealthPct != null) {
-                        Text(
-                            text = String.format(
-                                Locale.US,
-                                "Est. Capacity: %d mAh  •  Health: %.1f%%",
-                                previewEstimatedCapacity.roundToInt(),
-                                previewHealthPct
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            color = theme.primaryAccent,
-                            fontWeight = FontWeight.Bold
-                        )
-                    } else {
-                        Text(
-                            text = "Status: Calculating… (Requires ΔSoC ≥ 15%)",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = theme.textSecondary
-                        )
-                    }
+                } else {
+                    Text(
+                        text = "Status: Calculating… (Requires ΔSoC ≥ 15%)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = theme.textSecondary
+                    )
                 }
             }
-        },
-        confirmButton = {
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(0.6f)
+            ) {
+                Text("Cancel", color = theme.textSecondary)
+            }
             Button(
                 onClick = {
                     val mah = chargedMahText.toFloatOrNull()
@@ -265,18 +273,15 @@ fun RecordCalibrationChargeDialog(
                     containerColor = theme.primaryAccent,
                     contentColor = if (theme.isDark) Color(0xFF001F0E) else Color.White
                 ),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.testTag("confirm_calibration_button")
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1.4f)
+                    .testTag("confirm_calibration_button")
             ) {
                 Text("Save Charge & Calculate", fontWeight = FontWeight.Bold)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = theme.textSecondary)
-            }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -290,72 +295,81 @@ fun DesignCapacityDialog(
     var capacityInput by remember { mutableStateOf(currentDesignCapacityMah.toString()) }
     val presets = listOf(3700, 4000, 4500, 5000, 5500, 6000)
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = theme.surface,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                text = "Factory Design Capacity",
-                style = MaterialTheme.typography.titleLarge,
-                color = theme.textPrimary,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Battery Pulse calculates Health % by comparing your per-charge estimated full capacity against your phone's rated design capacity (mAh).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = theme.textSecondary
-                )
+    GlassModalSheetDialog(onDismiss = onDismiss) {
+        Text(
+            text = "CELL SPECIFICATIONS",
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = JetBrainsMonoFontFamily,
+            color = theme.secondaryAccent,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "Factory Design Capacity",
+            style = MaterialTheme.typography.titleLarge,
+            color = theme.textPrimary,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "Battery Pulse calculates Health % by comparing your per-charge estimated full capacity against your phone's rated design capacity (mAh).",
+            style = MaterialTheme.typography.bodySmall,
+            color = theme.textSecondary
+        )
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    presets.forEach { preset ->
-                        FilterChip(
-                            selected = capacityInput == preset.toString(),
-                            onClick = { capacityInput = preset.toString() },
-                            label = {
-                                Text(
-                                    text = "$preset mAh",
-                                    fontFamily = JetBrainsMonoFontFamily
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = theme.secondaryAccent.copy(alpha = 0.22f),
-                                selectedLabelColor = theme.secondaryAccent
-                            )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            presets.forEach { preset ->
+                FilterChip(
+                    selected = capacityInput == preset.toString(),
+                    onClick = { capacityInput = preset.toString() },
+                    label = {
+                        Text(
+                            text = "$preset mAh",
+                            fontFamily = JetBrainsMonoFontFamily
                         )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = capacityInput,
-                    onValueChange = { str ->
-                        if (str.all { it.isDigit() } && str.length <= 5) {
-                            capacityInput = str
-                        }
                     },
-                    label = { Text("Rated Design Capacity (mAh)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = theme.primaryAccent,
-                        unfocusedBorderColor = theme.outline,
-                        focusedTextColor = theme.textPrimary,
-                        unfocusedTextColor = theme.textPrimary
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("design_capacity_input")
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = theme.secondaryAccent.copy(alpha = 0.22f),
+                        selectedLabelColor = theme.secondaryAccent
+                    )
                 )
             }
-        },
-        confirmButton = {
+        }
+
+        OutlinedTextField(
+            value = capacityInput,
+            onValueChange = { str ->
+                if (str.all { it.isDigit() } && str.length <= 5) {
+                    capacityInput = str
+                }
+            },
+            label = { Text("Rated Design Capacity (mAh)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = theme.primaryAccent,
+                unfocusedBorderColor = theme.outline,
+                focusedTextColor = theme.textPrimary,
+                unfocusedTextColor = theme.textPrimary
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("design_capacity_input")
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(0.75f)
+            ) {
+                Text("Cancel", color = theme.textSecondary)
+            }
             Button(
                 onClick = {
                     val value = capacityInput.toIntOrNull()?.coerceIn(1000, 20000) ?: currentDesignCapacityMah
@@ -366,19 +380,13 @@ fun DesignCapacityDialog(
                     containerColor = theme.primaryAccent,
                     contentColor = if (theme.isDark) Color(0xFF001F0E) else Color.White
                 ),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.testTag("save_design_capacity_button")
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1.25f)
+                    .testTag("save_design_capacity_button")
             ) {
                 Text("Update Capacity", fontWeight = FontWeight.Bold)
             }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Cancel", color = theme.textSecondary)
-            }
         }
-    )
+    }
 }

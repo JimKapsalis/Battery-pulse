@@ -216,9 +216,13 @@ fun FirstLaunchCalibrationWizard(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(lifecycleOwner, isRobolectricEnv) {
+        refreshPermissionsState()
+        if (isRobolectricEnv) return@LaunchedEffect
         while (true) {
-            refreshPermissionsState()
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                refreshPermissionsState()
+            }
             delay(500L)
         }
     }
@@ -250,7 +254,7 @@ fun FirstLaunchCalibrationWizard(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(theme.background)
+            .background(Color.Transparent)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -876,7 +880,7 @@ private fun BatterySpecMiniTile(
 }
 
 /**
- * Interactive Theme Selector Dialog.
+ * Translucent Frosted-Glass Theme Selector Bottom Sheet.
  */
 @Composable
 fun ThemePickerDialog(
@@ -885,11 +889,15 @@ fun ThemePickerDialog(
     onDismiss: () -> Unit
 ) {
     val activeTheme = LocalAppVisualTheme.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = activeTheme.surface,
-        shape = RoundedCornerShape(24.dp),
-        title = {
+    GlassModalSheetDialog(
+        onDismiss = onDismiss,
+        modifier = Modifier.testTag("theme_picker_sheet")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -899,83 +907,91 @@ fun ThemePickerDialog(
                     contentDescription = null,
                     tint = activeTheme.primaryAccent
                 )
-                Text(
-                    text = "Choose Visual Theme",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = activeTheme.textPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                AppVisualTheme.entries.forEach { candidate ->
-                    val isSelected = candidate == currentTheme
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(candidate.surfaceElevated)
-                            .border(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) candidate.primaryAccent else candidate.outline,
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .clickable { onSelectTheme(candidate) }
-                            .padding(14.dp)
-                            .testTag("theme_option_${candidate.id}"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(candidate.primaryAccent)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(candidate.secondaryAccent)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = candidate.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = candidate.textPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = candidate.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = candidate.textSecondary
-                                )
-                            }
-                        }
-
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Filled.CheckCircle,
-                                contentDescription = "Selected",
-                                tint = candidate.primaryAccent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                Column {
+                    Text(
+                        text = "LIQUID GLASS THEMES",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = activeTheme.secondaryAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Choose Visual Theme",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = activeTheme.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
-        },
-        confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Done", color = activeTheme.primaryAccent, fontWeight = FontWeight.Bold)
             }
         }
-    )
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppVisualTheme.entries.forEach { candidate ->
+                val isSelected = candidate == currentTheme
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(candidate.surfaceElevated.copy(alpha = 0.90f))
+                        .border(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = if (isSelected) candidate.primaryAccent else candidate.outline.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(15.dp)
+                        )
+                        .clickable { onSelectTheme(candidate) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("theme_option_${candidate.id}"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(candidate.primaryAccent)
+                                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(candidate.secondaryAccent)
+                                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = candidate.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = candidate.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = candidate.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = candidate.textSecondary
+                            )
+                        }
+                    }
+
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = "Selected",
+                            tint = candidate.primaryAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

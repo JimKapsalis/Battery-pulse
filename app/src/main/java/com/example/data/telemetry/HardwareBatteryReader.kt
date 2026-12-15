@@ -118,6 +118,127 @@ enum class ThermalZone(val label: String, val optimalAdvice: String) {
     CRITICAL("Overheating", "High parasitic SEI degradation (> 41°C)! Unplug or cool device immediately")
 }
 
+data class BatteryLossBreakdown(
+    val effectiveScreenOnMs: Long,
+    val effectiveScreenOffMs: Long,
+    val deepSleepMs: Long,
+    val awakeStandbyMs: Long,
+    val deepSleepPercent: Float,
+    val awakeStandbyPercent: Float,
+    val usedPercentTotal: Int,
+    val totalLostMah: Int,
+    val sotLostPct: Float,
+    val sotLostMah: Int,
+    val standbyLostPct: Float,
+    val standbyLostMah: Int,
+    val deepSleepLostPct: Float,
+    val deepSleepLostMah: Int,
+    val awakeBgLostPct: Float,
+    val awakeBgLostMah: Int,
+    val sotShare: Float,
+    val standbyShare: Float,
+    val screenOnDrainPctPerHr: Float,
+    val screenOffDrainPctPerHr: Float
+)
+
+object BatteryLossCalculator {
+    fun compute(
+        snap: LiveBatterySnapshot,
+        usageTodayScreenOnMs: Long,
+        designCapacityMah: Int
+    ): BatteryLossBreakdown {
+        val designCap = designCapacityMah.coerceAtLeast(2000)
+        val effectiveScreenOnMs = if (usageTodayScreenOnMs > snap.realScreenOnTimeMs) {
+            usageTodayScreenOnMs
+        } else {
+            snap.realScreenOnTimeMs
+        }.coerceAtLeast(0L)
+        val effectiveScreenOffMs = snap.realBackgroundTimeMs.coerceAtLeast(0L)
+        val deepSleepMs = snap.deepSleepTimeMs.coerceIn(0L, effectiveScreenOffMs.coerceAtLeast(snap.deepSleepTimeMs))
+        val awakeStandbyMs = (effectiveScreenOffMs - deepSleepMs).coerceAtLeast(0L)
+        val deepSleepPct = snap.deepSleepPercent.coerceIn(0f, 100f)
+        val awakeStandbyPct = (100f - deepSleepPct).coerceIn(0f, 100f)
+        val usedPercent = snap.usedPercentSinceLastCharge.coerceIn(0, 100)
+        val totalLostMah = ((usedPercent / 100f) * designCap).roundToInt()
+
+        val screenOnDrainPctPerHr = if (snap.dischargeDrainPercentPerHour > 0.1f) {
+            snap.dischargeDrainPercentPerHour
+        } else {
+            ((abs(snap.currentNowMa).toFloat() / designCap.toFloat()) * 100f).coerceIn(4.0f, 32.0f)
+        }
+        val screenOffDrainPctPerHr = snap.standbyDrainPercentPerHour.coerceIn(0.20f, 3.20f)
+
+        val sotShare: Float
+        val bgShare: Float
+        // If snapshot already computed authoritative share with matching effectiveScreenOnMs, reuse; otherwise recompute consistently
+        val sotHours = effectiveScreenOnMs / 3_600_000f
+        val bgHours = effectiveScreenOffMs / 3_600_000f
+        val rawSotPctEst = sotHours * screenOnDrainPctPerHr
+        val rawBgPctEst = bgHours * screenOffDrainPctPerHr
+        val rawSumPct = (rawSotPctEst + rawBgPctEst).coerceAtLeast(0.01f)
+
+        if (effectiveScreenOnMs <= 0L && effectiveScreenOffMs <= 0L) {
+            sotShare = 0f
+            bgShare = 0f
+        } else if (effectiveScreenOnMs <= 0L) {
+            sotShare = 0f
+            bgShare = 1f
+        } else if (effectiveScreenOffMs <= 0L) {
+            sotShare = 1f
+            bgShare = 0f
+        } else if (snap.screenOnUsedPercent + snap.screenOffUsedPercent > 0.05f &&
+            effectiveScreenOnMs == snap.realScreenOnTimeMs
+        ) {
+            val snapSum = (snap.screenOnUsedPercent + snap.screenOffUsedPercent).coerceAtLeast(0.01f)
+            sotShare = (snap.screenOnUsedPercent / snapSum).coerceIn(0.05f, 0.96f)
+            bgShare = (1f - sotShare).coerceIn(0f, 1f)
+        } else {
+            sotShare = (rawSotPctEst / rawSumPct).coerceIn(0.05f, 0.96f)
+            bgShare = (1f - sotShare).coerceIn(0f, 1f)
+        }
+
+        val sotLostPct = usedPercent * sotShare
+        val standbyLostPct = usedPercent * bgShare
+        val deepSleepShareOfBg = (deepSleepPct / 100f).coerceIn(0f, 1f)
+        val deepSleepLostPct = standbyLostPct * deepSleepShareOfBg
+        val awakeBgLostPct = (standbyLostPct - deepSleepLostPct).coerceAtLeast(0f)
+
+        val sotLostMah = ((sotLostPct / 100f) * designCap).roundToInt()
+        val standbyLostMah = ((standbyLostPct / 100f) * designCap).roundToInt()
+        val deepSleepLostMah = ((deepSleepLostPct / 100f) * designCap).roundToInt()
+        val awakeBgLostMah = ((awakeBgLostPct / 100f) * designCap).roundToInt()
+
+        return BatteryLossBreakdown(
+            effectiveScreenOnMs = effectiveScreenOnMs,
+            effectiveScreenOffMs = effectiveScreenOffMs,
+            deepSleepMs = deepSleepMs,
+            awakeStandbyMs = awakeStandbyMs,
+            deepSleepPercent = deepSleepPct,
+            awakeStandbyPercent = awakeStandbyPct,
+            usedPercentTotal = usedPercent,
+            totalLostMah = totalLostMah,
+            sotLostPct = sotLostPct,
+            sotLostMah = sotLostMah,
+            standbyLostPct = standbyLostPct,
+            standbyLostMah = standbyLostMah,
+            deepSleepLostPct = deepSleepLostPct,
+            deepSleepLostMah = deepSleepLostMah,
+            awakeBgLostPct = awakeBgLostPct,
+            awakeBgLostMah = awakeBgLostMah,
+            sotShare = sotShare,
+            standbyShare = bgShare,
+            screenOnDrainPctPerHr = screenOnDrainPctPerHr,
+            screenOffDrainPctPerHr = screenOffDrainPctPerHr
+        )
+    }
+
+    fun formatLostPct(pct: Float): String {
+        return if (pct <= 0.05f) "0%"
+        else if (pct < 10f && (pct - pct.toInt()) >= 0.1f) String.format(java.util.Locale.US, "-%.1f%%", pct)
+        else String.format(java.util.Locale.US, "-%.0f%%", pct)
+    }
+}
+
 class HardwareBatteryReader(private val context: Context) {
 
     private val batteryManager: BatteryManager? by lazy {
@@ -214,9 +335,9 @@ class HardwareBatteryReader(private val context: Context) {
             wasChargingLastTick = isChargingNow
             lastSessionDayOfYear = currentDay
             sessionResetReason = "Since Boot"
-            sessionStartSocPercent = if (currentSocPercent in 1..100) maxOf(currentSocPercent, 100) else 100
+            sessionStartSocPercent = if (currentSocPercent in 1..100) currentSocPercent else -1
             lastObservedSocPercent = currentSocPercent
-            sessionAccumulatedUsedSoc = if (currentSocPercent in 1..100) (100 - currentSocPercent).coerceAtLeast(0) else 0
+            sessionAccumulatedUsedSoc = 0
             screenOnLostSocFloat = 0f
             screenOffLostSocFloat = 0f
             screenOnDischargedMah = 0f
@@ -234,7 +355,7 @@ class HardwareBatteryReader(private val context: Context) {
             wasChargingLastTick = prefs.getBoolean("was_charging", isChargingNow)
             lastSessionDayOfYear = prefs.getInt("session_day", currentDay)
             sessionResetReason = prefs.getString("reset_reason", "Since Unplugged") ?: "Since Unplugged"
-            sessionStartSocPercent = prefs.getInt("session_start_soc", if (currentSocPercent in 1..100) maxOf(currentSocPercent, 100) else 100)
+            sessionStartSocPercent = prefs.getInt("session_start_soc", if (currentSocPercent in 1..100) currentSocPercent else -1)
             lastObservedSocPercent = prefs.getInt("last_observed_soc", currentSocPercent)
             sessionAccumulatedUsedSoc = prefs.getInt("session_used_soc", 0).coerceAtLeast(0)
             screenOnLostSocFloat = prefs.getFloat("screen_on_lost_soc_f", 0f).coerceAtLeast(0f)
@@ -264,6 +385,9 @@ class HardwareBatteryReader(private val context: Context) {
         if (currentSocPercent in 1..100) {
             sessionStartSocPercent = currentSocPercent
             lastObservedSocPercent = currentSocPercent
+        } else {
+            sessionStartSocPercent = -1
+            lastObservedSocPercent = -1
         }
         sessionAccumulatedUsedSoc = 0
         screenOnLostSocFloat = 0f
@@ -568,7 +692,7 @@ class HardwareBatteryReader(private val context: Context) {
 
                 if (socPercent in 1..100) {
                     if (sessionStartSocPercent !in 1..100) {
-                        sessionStartSocPercent = maxOf(socPercent, 100)
+                        sessionStartSocPercent = socPercent
                     }
                     if (!isCharging && lastObservedSocPercent in 1..100 && socPercent < lastObservedSocPercent) {
                         val drop = (lastObservedSocPercent - socPercent).coerceAtLeast(0)
@@ -592,9 +716,11 @@ class HardwareBatteryReader(private val context: Context) {
                 }
             }
 
-            // Use real kernel deep sleep since session reset; if < 60s of screen-off has occurred since unplug, show kernel boot deep sleep
+            // Use real kernel deep sleep since session reset; if on "Since Boot" with < 60s screen-off, show kernel boot deep sleep
             val rawSessionDeepSleepMs = (currentKernelDeepSleepMs - baselineKernelDeepSleepMs).coerceAtLeast(0L)
-            val useSessionStandby = rawSessionDeepSleepMs >= 60_000L && realBackgroundTimeMs >= 60_000L
+            val isExplicitSessionReset = baselineKernelDeepSleepMs > 0L
+            val useSessionStandby = isExplicitSessionReset ||
+                (rawSessionDeepSleepMs >= 60_000L && realBackgroundTimeMs >= 60_000L)
 
             val effectiveDeepSleepMs: Long
             val effectiveBackgroundMs: Long
@@ -652,9 +778,12 @@ class HardwareBatteryReader(private val context: Context) {
             }
 
             val usedSocSinceCharge = when {
-                sessionAccumulatedUsedSoc > 0 -> maxOf(sessionAccumulatedUsedSoc, (sessionStartSocPercent - socPercent).coerceAtLeast(0))
-                sessionStartSocPercent > socPercent -> sessionStartSocPercent - socPercent
-                else -> (100 - socPercent).coerceIn(0, 100)
+                sessionAccumulatedUsedSoc > 0 -> maxOf(
+                    sessionAccumulatedUsedSoc,
+                    if (sessionStartSocPercent in 1..100) (sessionStartSocPercent - socPercent).coerceAtLeast(0) else 0
+                )
+                sessionStartSocPercent in 1..100 -> (sessionStartSocPercent - socPercent).coerceAtLeast(0)
+                else -> 0
             }
 
             // Compute exact percentage & mAh lost during Screen-On (SOT) vs. Screen-Off (Deep Sleep & Awake BG)
@@ -675,15 +804,23 @@ class HardwareBatteryReader(private val context: Context) {
 
             val totalUsedMahFromSoc = (usedSocSinceCharge / 100f) * designCap.toFloat()
 
-            // Anchor Screen-On % and Screen-Off % so their sum matches the actual battery % lost (usedSocSinceCharge)
-            val sotFraction = if (realScreenOnTimeMs <= 0L) {
+            // Anchor Screen-On % and Screen-Off % so their sum matches actual battery % lost (usedSocSinceCharge)
+            // Blend physics drain estimate with directly observed SoC drop attribution when drops are measured.
+            val physicsSotFraction = if (realScreenOnTimeMs <= 0L) {
                 0f
             } else if (effectiveBackgroundMs <= 0L) {
                 1f
             } else {
                 (rawEstimatedScreenOnMah / totalRawEstimatedMah).coerceIn(0.05f, 0.96f)
             }
-            val bgFraction = (1f - sotFraction).coerceIn(0f, 1f)
+            val directDropSum = screenOnLostSocFloat + screenOffLostSocFloat
+            val sotFraction = if (directDropSum >= 1f && realScreenOnTimeMs > 0L && effectiveBackgroundMs > 0L) {
+                val observedSotFraction = (screenOnLostSocFloat / directDropSum).coerceIn(0.05f, 0.96f)
+                ((physicsSotFraction * 0.35f) + (observedSotFraction * 0.65f)).coerceIn(0.05f, 0.96f)
+            } else {
+                physicsSotFraction
+            }
+            val bgFraction = if (realScreenOnTimeMs <= 0L && effectiveBackgroundMs <= 0L) 0f else (1f - sotFraction).coerceIn(0f, 1f)
 
             val computedScreenOnPct = (usedSocSinceCharge * sotFraction).coerceAtLeast(0f)
             val computedScreenOffPct = (usedSocSinceCharge * bgFraction).coerceAtLeast(0f)

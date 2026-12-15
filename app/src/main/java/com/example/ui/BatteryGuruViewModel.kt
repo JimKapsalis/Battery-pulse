@@ -164,6 +164,7 @@ class BatteryGuruViewModel(application: Application) : AndroidViewModel(applicat
     fun refreshNow() {
         repository.refreshLiveTelemetry(isScreenInteractive = true)
         loadAppUsage(_selectedUsageRange.value, force = true)
+        repository.updateHomeWidgetAsync()
     }
 
     fun onBatteryBroadcastReceived(intent: android.content.Intent) {

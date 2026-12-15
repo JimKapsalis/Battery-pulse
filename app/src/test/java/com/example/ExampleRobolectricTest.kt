@@ -81,11 +81,24 @@ class ExampleRobolectricTest {
     fun testDashboardTelemetryWattsHealthBarAndDeepSleep() {
         dismissOnboardingIfVisible()
 
-        // Verify all 4 hardware telemetry tiles (Current, Voltage, Temp, Watts)
-        composeTestRule.onNodeWithTag("tile_telemetry_current").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tile_telemetry_voltage").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tile_telemetry_temp").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tile_telemetry_watts").performScrollTo().assertIsDisplayed()
+        // Verify AccuBattery 3-mode runtime strip & Electron vitals strip
+        composeTestRule.onNodeWithTag("dashboard_runtime_modes_strip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_lazy_column")
+            .performScrollToNode(hasTestTag("dashboard_vitals_strip"))
+        composeTestRule.onNodeWithTag("dashboard_vitals_strip").assertIsDisplayed()
+
+        // Verify all 4 hardware telemetry tiles + Live Charging Curve card
+        composeTestRule.onNodeWithTag("dashboard_lazy_column")
+            .performScrollToNode(hasTestTag("tile_telemetry_current"))
+        composeTestRule.onNodeWithTag("tile_telemetry_current").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_lazy_column")
+            .performScrollToNode(hasTestTag("charging_wattage_curve_card"))
+        composeTestRule.onNodeWithTag("charging_wattage_curve_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_lazy_column")
+            .performScrollToNode(hasTestTag("tile_telemetry_voltage"))
+        composeTestRule.onNodeWithTag("tile_telemetry_voltage").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tile_telemetry_temp").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tile_telemetry_watts").assertIsDisplayed()
 
         // Verify compact Battery Health Statistics Bar under telemetry
         composeTestRule.onNodeWithTag("dashboard_lazy_column")
@@ -104,7 +117,9 @@ class ExampleRobolectricTest {
         dismissOnboardingIfVisible()
 
         // Tap Live Current telemetry card to open Live Trend & Recorder dialog
-        composeTestRule.onNodeWithTag("tile_telemetry_current").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("dashboard_lazy_column")
+            .performScrollToNode(hasTestTag("tile_telemetry_current"))
+        composeTestRule.onNodeWithTag("tile_telemetry_current").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("telemetry_trend_dialog").assertIsDisplayed()
 
@@ -113,7 +128,9 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
 
         // Tap Power (Watts) telemetry card to open Watts Trend & Recorder dialog
-        composeTestRule.onNodeWithTag("tile_telemetry_watts").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("dashboard_lazy_column")
+            .performScrollToNode(hasTestTag("tile_telemetry_watts"))
+        composeTestRule.onNodeWithTag("tile_telemetry_watts").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("telemetry_trend_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithTag("close_trend_dialog_btn").performClick()
@@ -138,6 +155,18 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("refresh_rate_3").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("refresh_rate_5").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("refresh_rate_10").performScrollTo().assertIsDisplayed().performClick()
+
+        // Verify wired Diagnostics Bench mode selector and Glass reset confirmation sheet
+        composeTestRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasTestTag("bench_mode_SUPER_CHARGE_65W"))
+        composeTestRule.onNodeWithTag("bench_mode_SUPER_CHARGE_65W").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("bench_mode_LIVE_HARDWARE").performScrollTo().assertIsDisplayed().performClick()
+
+        composeTestRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasTestTag("settings_reset_calibration_btn"))
+        composeTestRule.onNodeWithTag("settings_reset_calibration_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reset_calibration_confirm_dialog").assertIsDisplayed()
         composeTestRule.waitForIdle()
         println("TEST_4_SETTINGS_BG_MONITOR_AUTO_RESET_AND_REFRESH_PASSED")
     }
@@ -187,7 +216,12 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("drain_type_filter_ALL_APPS").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("drain_type_filter_BACKGROUND_DRAIN").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("drain_type_filter_ALL_APPS").assertIsDisplayed().performClick()
+        // Verify slim SOT & Standby summary link card navigates to SOT & Sleep tab
+        composeTestRule.onNodeWithTag("app_usage_screen")
+            .performScrollToNode(hasTestTag("app_usage_sot_standby_link_card"))
+        composeTestRule.onNodeWithTag("app_usage_sot_standby_link_card").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("deep_sleep_screen").assertIsDisplayed()
         println("TEST_7_APP_USAGE_BATTERY_DRAIN_ANALYZER_PASSED")
     }
 
@@ -195,13 +229,20 @@ class ExampleRobolectricTest {
     fun testDeepSleepSectionAndNavigation() {
         dismissOnboardingIfVisible()
 
-        // Navigate to Deep Sleep tab
+        // Navigate to SOT & Sleep tab and verify consolidated SOT Lost, Standby Lost, Power Share Split & tiles
         composeTestRule.onNodeWithTag("nav_tab_deep_sleep").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("deep_sleep_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("deep_sleep_tile_duration").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("deep_sleep_tile_awake").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("deep_sleep_tile_bg_drain").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("deep_sleep_screen")
+            .performScrollToNode(hasTestTag("deep_sleep_sot_standby_card"))
+        composeTestRule.onNodeWithTag("deep_sleep_sot_standby_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("deep_sleep_screen")
+            .performScrollToNode(hasTestTag("deep_sleep_tile_duration"))
+        composeTestRule.onNodeWithTag("deep_sleep_tile_duration").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("deep_sleep_tile_awake").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("deep_sleep_screen")
+            .performScrollToNode(hasTestTag("deep_sleep_tile_bg_drain"))
+        composeTestRule.onNodeWithTag("deep_sleep_tile_bg_drain").assertIsDisplayed()
         println("TEST_8_DEEP_SLEEP_SECTION_PASSED")
     }
 
@@ -209,10 +250,17 @@ class ExampleRobolectricTest {
     fun testHealthScreenAndThemePicker() {
         dismissOnboardingIfVisible()
 
-        // Navigate to Health tab and verify Battery Condition + 30-day history + calibration button
+        // Navigate to Health tab and verify Battery Condition + AccuBattery Wear Guard + 30-day history + calibration button
         composeTestRule.onNodeWithTag("nav_tab_health").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("health_screen_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("health_screen_list")
+            .performScrollToNode(hasTestTag("accu_wear_protection_card"))
+        composeTestRule.onNodeWithTag("accu_wear_protection_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("charge_target_chip_80").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("charge_target_chip_85").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
         composeTestRule.onNodeWithTag("health_screen_list")
             .performScrollToNode(hasTestTag("historical_health_30d_chart_card"))
         composeTestRule.onNodeWithTag("historical_health_30d_chart_card").assertIsDisplayed()
@@ -220,9 +268,10 @@ class ExampleRobolectricTest {
             .performScrollToNode(hasTestTag("health_record_charge_btn"))
         composeTestRule.onNodeWithTag("health_record_charge_btn").assertIsDisplayed()
 
-        // Verify Theme Picker modal opens and switches theme cleanly
+        // Verify Glass Bottom Sheet Theme Picker modal opens and supports both Pure Glass OLED & Cyber Plasma
         composeTestRule.onNodeWithTag("theme_picker_button").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("theme_option_pure_glass_oled").assertIsDisplayed()
         composeTestRule.onNodeWithTag("theme_option_cyber_plasma").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         println("TEST_9_HEALTH_SCREEN_AND_THEME_PICKER_PASSED")
@@ -247,6 +296,14 @@ class ExampleRobolectricTest {
         assertTrue(telemetry.voltageMv == 4180)
         assertTrue(telemetry.temperatureC == 31.5f)
         assertTrue(telemetry.isCharging)
+
+        // Verify 60% charge limit clamping & fastBootPrefs sync persistence
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val repo = BatteryRepository.getInstance(context)
+        kotlinx.coroutines.runBlocking {
+            repo.updateChargeLimitAlert(60)
+        }
+        assertTrue("Charge limit 60% should persist without 70% clamp", repo.getInitialUserSettingsSync().chargeLimitAlertPercent == 60)
         println("TEST_6_APPLICATION_ID_MAIN_ACTIVITY_RESUMED_SUCCESSFULLY")
     }
 }
