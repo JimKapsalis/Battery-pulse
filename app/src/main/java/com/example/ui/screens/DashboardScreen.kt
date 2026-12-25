@@ -483,14 +483,30 @@ fun DashboardScreen(
                         )
                     }
 
-                    // Inline Live Mini Sparkline
+                    // Inline Live Mini Glass Sparkline
                     Box(
                         modifier = Modifier
-                            .width(102.dp)
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(theme.surfaceElevated.copy(alpha = 0.72f))
-                            .border(1.dp, currentAccent.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                            .width(104.dp)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.68f else 0.88f),
+                                        theme.surface.copy(alpha = if (theme.isDark) 0.45f else 0.66f)
+                                    )
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        currentAccent.copy(alpha = 0.55f),
+                                        Color.White.copy(alpha = if (theme.isDark) 0.14f else 0.55f)
+                                    )
+                                ),
+                                RoundedCornerShape(14.dp)
+                            )
                             .padding(8.dp)
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -502,15 +518,52 @@ fun DashboardScreen(
                             val span = (maxV - minV).coerceAtLeast(1f)
                             val stepX = w / (sparkPoints.size - 1)
                             val path = Path()
+                            val fillPath = Path()
+                            var lastY = h / 2f
                             sparkPoints.forEachIndexed { idx, v ->
                                 val x = idx * stepX
-                                val y = h - (((v - minV) / span).coerceIn(0f, 1f) * h * 0.85f) - h * 0.08f
-                                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                val y = h - (((v - minV) / span).coerceIn(0f, 1f) * h * 0.80f) - h * 0.10f
+                                if (idx == 0) {
+                                    path.moveTo(x, y)
+                                    fillPath.moveTo(x, h)
+                                    fillPath.lineTo(x, y)
+                                } else {
+                                    val px = (idx - 1) * stepX
+                                    val py = h - (((sparkPoints[idx - 1] - minV) / span).coerceIn(0f, 1f) * h * 0.80f) - h * 0.10f
+                                    path.cubicTo((px + x) / 2f, py, (px + x) / 2f, y, x, y)
+                                    fillPath.cubicTo((px + x) / 2f, py, (px + x) / 2f, y, x, y)
+                                }
+                                if (idx == sparkPoints.lastIndex) {
+                                    fillPath.lineTo(x, h)
+                                    fillPath.close()
+                                    lastY = y
+                                }
                             }
+                            drawPath(
+                                path = fillPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(currentAccent.copy(alpha = 0.28f), Color.Transparent)
+                                )
+                            )
+                            drawPath(
+                                path = path,
+                                color = currentAccent.copy(alpha = 0.24f),
+                                style = Stroke(width = 4.6.dp.toPx(), cap = StrokeCap.Round)
+                            )
                             drawPath(
                                 path = path,
                                 color = currentAccent,
-                                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                                style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            drawCircle(
+                                color = currentAccent.copy(alpha = 0.36f),
+                                radius = 5.dp.toPx(),
+                                center = Offset(w, lastY)
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.92f),
+                                radius = 1.9.dp.toPx(),
+                                center = Offset(w, lastY)
                             )
                         }
                     }
@@ -1091,7 +1144,7 @@ private fun DeepSleepStandbyCard(
             SectionHeaderRow(
                 icon = Icons.Filled.TrendingDown,
                 eyebrow = "DISCHARGE PACE",
-                title = "Drain Rate & Deep Sleep",
+                title = "Drain Rate & Standby",
                 trailing = {
                     StatusPillBadge(
                         text = "~${snap.standbyDrainMa} mA idle",
@@ -1258,10 +1311,27 @@ private fun ChargingWattageCurveCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(104.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(theme.surfaceElevated.copy(alpha = 0.65f))
-                .border(1.dp, theme.outline.copy(alpha = 0.32f), RoundedCornerShape(14.dp))
+                .height(108.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.62f else 0.85f),
+                            theme.surface.copy(alpha = if (theme.isDark) 0.44f else 0.64f)
+                        )
+                    )
+                )
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (theme.isDark) 0.22f else 0.85f),
+                            theme.outline.copy(alpha = 0.30f),
+                            Color.White.copy(alpha = 0.05f)
+                        )
+                    ),
+                    RoundedCornerShape(16.dp)
+                )
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1329,13 +1399,34 @@ private fun ChargingWattageCurveCard(
                 drawPath(
                     path = wattFill,
                     brush = Brush.verticalGradient(
-                        colors = listOf(stageColor.copy(alpha = 0.30f), Color.Transparent)
+                        colors = listOf(stageColor.copy(alpha = 0.34f), Color.Transparent)
                     )
+                )
+                drawPath(
+                    path = wattLine,
+                    color = stageColor.copy(alpha = 0.24f),
+                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
                 )
                 drawPath(
                     path = wattLine,
                     color = stageColor,
                     style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                )
+                val endY = h - (((wattPoints.last() - wMin) / wMax).coerceIn(0f, 1f) * h * 0.84f) - h * 0.08f
+                drawCircle(
+                    color = stageColor.copy(alpha = 0.30f),
+                    radius = 8.dp.toPx(),
+                    center = Offset(w, endY)
+                )
+                drawCircle(
+                    color = stageColor,
+                    radius = 4.2.dp.toPx(),
+                    center = Offset(w, endY)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.92f),
+                    radius = 1.8.dp.toPx(),
+                    center = Offset(w, endY)
                 )
             }
         }
@@ -1501,10 +1592,27 @@ fun TelemetryTrendAndRecorderDialog(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(168.dp)
+                .height(172.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(theme.surfaceElevated.copy(alpha = 0.62f))
-                .border(1.dp, theme.outline.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.64f else 0.86f),
+                            theme.surface.copy(alpha = if (theme.isDark) 0.45f else 0.66f)
+                        )
+                    )
+                )
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (theme.isDark) 0.24f else 0.86f),
+                            theme.outline.copy(alpha = 0.35f),
+                            Color.White.copy(alpha = 0.05f)
+                        )
+                    ),
+                    RoundedCornerShape(18.dp)
+                )
                 .pointerInput(values.size) {
                     detectTapGestures { offset ->
                         if (size.width > 0 && values.isNotEmpty()) {
@@ -1587,10 +1695,17 @@ fun TelemetryTrendAndRecorderDialog(
                     path = fillPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            theme.primaryAccent.copy(alpha = 0.28f),
+                            theme.primaryAccent.copy(alpha = 0.32f),
+                            theme.secondaryAccent.copy(alpha = 0.08f),
                             Color.Transparent
                         )
                     )
+                )
+
+                drawPath(
+                    path = linePath,
+                    color = theme.primaryAccent.copy(alpha = 0.22f),
+                    style = Stroke(width = 6.2.dp.toPx(), cap = StrokeCap.Round)
                 )
 
                 drawPath(
@@ -1611,13 +1726,18 @@ fun TelemetryTrendAndRecorderDialog(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
                 )
                 drawCircle(
-                    color = theme.primaryAccent.copy(alpha = 0.28f),
-                    radius = 8.dp.toPx(),
+                    color = theme.primaryAccent.copy(alpha = 0.30f),
+                    radius = 9.5.dp.toPx(),
                     center = Offset(scrubX, scrubY)
                 )
                 drawCircle(
                     color = theme.primaryAccent,
-                    radius = 4.5.dp.toPx(),
+                    radius = 5.dp.toPx(),
+                    center = Offset(scrubX, scrubY)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.92f),
+                    radius = 2.1.dp.toPx(),
                     center = Offset(scrubX, scrubY)
                 )
             }

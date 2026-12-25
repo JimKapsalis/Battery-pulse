@@ -297,33 +297,55 @@ fun ElectricCoreGauge(
                 }
             }
 
-            // Crisp specular rim on inner glass disc
+            // Crisp specular rim on inner glass disc + upper-left liquid glass crescent highlight
             drawCircle(
-                color = Color.White.copy(alpha = if (theme.isDark) 0.10f else 0.55f),
+                color = Color.White.copy(alpha = if (theme.isDark) 0.14f else 0.65f),
                 radius = innerDiscRadius,
                 center = Offset(cx, cy),
-                style = Stroke(width = 1.dp.toPx())
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+            drawArc(
+                color = Color.White.copy(alpha = if (theme.isDark) 0.22f else 0.72f),
+                startAngle = -148f,
+                sweepAngle = 72f,
+                useCenter = false,
+                topLeft = Offset(cx - innerDiscRadius * 0.90f, cy - innerDiscRadius * 0.90f),
+                size = Size(innerDiscRadius * 1.80f, innerDiscRadius * 1.80f),
+                style = Stroke(width = (1.8.dp * scale).toPx(), cap = StrokeCap.Round)
+            )
+            // Subtle concentric orbital glass ring inside the track
+            drawCircle(
+                color = ringColor.copy(alpha = 0.14f),
+                radius = radius - strokeWidth * 0.88f,
+                center = Offset(cx, cy),
+                style = Stroke(width = 0.9.dp.toPx())
             )
 
-            // 360° Track ring
+            // 360° Recessed glass track ring
             drawCircle(
-                color = theme.outline.copy(alpha = 0.32f),
+                color = theme.outline.copy(alpha = if (theme.isDark) 0.28f else 0.34f),
                 radius = radius,
                 center = Offset(cx, cy),
                 style = Stroke(width = strokeWidth)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = if (theme.isDark) 0.06f else 0.38f),
+                radius = radius + strokeWidth * 0.5f,
+                center = Offset(cx, cy),
+                style = Stroke(width = 0.8.dp.toPx())
             )
 
             val sweepAngle = (animatedSoc / 100f) * 360f
             if (sweepAngle > 0.5f) {
                 // Soft outer neon bloom arc
                 drawArc(
-                    color = ringColor.copy(alpha = 0.22f),
+                    color = ringColor.copy(alpha = 0.24f),
                     startAngle = -90f,
                     sweepAngle = sweepAngle,
                     useCenter = false,
                     topLeft = arcTopLeft,
                     size = arcSize,
-                    style = Stroke(width = strokeWidth * 1.6f, cap = StrokeCap.Round)
+                    style = Stroke(width = strokeWidth * 1.65f, cap = StrokeCap.Round)
                 )
 
                 // Core high-brightness progress arc
@@ -338,6 +360,32 @@ fun ElectricCoreGauge(
                     topLeft = arcTopLeft,
                     size = arcSize,
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                )
+
+                // Specular highlight gloss running inside the active arc
+                drawArc(
+                    color = Color.White.copy(alpha = 0.24f),
+                    startAngle = -90f,
+                    sweepAngle = sweepAngle,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth * 0.26f, cap = StrokeCap.Round)
+                )
+
+                // Glowing endpoint glass orb
+                val tipRad = (sweepAngle - 90f) * (PI / 180.0)
+                val tipX = cx + (cos(tipRad) * radius).toFloat()
+                val tipY = cy + (sin(tipRad) * radius).toFloat()
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.38f),
+                    radius = strokeWidth * 0.92f,
+                    center = Offset(tipX, tipY)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.92f),
+                    radius = strokeWidth * 0.30f,
+                    center = Offset(tipX, tipY)
                 )
             }
         }
@@ -481,38 +529,94 @@ fun HealthCalibrationDial(
                 )
             }
 
-            // Inner instrument disc
+            // Inner frosted glass instrument disc with radial sheen
+            val innerDiscR = (r - stroke * 0.65f).coerceAtLeast(4f)
             drawCircle(
-                color = theme.background.copy(alpha = if (theme.isDark) 0.82f else 0.90f),
-                radius = (r - stroke * 0.65f).coerceAtLeast(4f),
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.88f else 0.96f),
+                        theme.background.copy(alpha = if (theme.isDark) 0.78f else 0.88f)
+                    ),
+                    center = Offset(cx - innerDiscR * 0.22f, cy - innerDiscR * 0.28f),
+                    radius = innerDiscR * 1.35f
+                ),
+                radius = innerDiscR,
                 center = Offset(cx, cy)
             )
-
             drawCircle(
-                color = theme.outline.copy(alpha = 0.30f),
+                color = Color.White.copy(alpha = if (theme.isDark) 0.14f else 0.68f),
+                radius = innerDiscR,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawArc(
+                color = Color.White.copy(alpha = if (theme.isDark) 0.24f else 0.75f),
+                startAngle = -148f,
+                sweepAngle = 70f,
+                useCenter = false,
+                topLeft = Offset(cx - innerDiscR * 0.88f, cy - innerDiscR * 0.88f),
+                size = Size(innerDiscR * 1.76f, innerDiscR * 1.76f),
+                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            // Recessed track + faint concentric glass rim
+            drawCircle(
+                color = theme.outline.copy(alpha = 0.28f),
                 radius = r,
                 center = Offset(cx, cy),
                 style = Stroke(width = stroke)
             )
+            drawCircle(
+                color = Color.White.copy(alpha = if (theme.isDark) 0.06f else 0.35f),
+                radius = r + stroke * 0.5f,
+                center = Offset(cx, cy),
+                style = Stroke(width = 0.8.dp.toPx())
+            )
 
             val sweep = ratio * 360f
             drawArc(
-                color = arcColor.copy(alpha = 0.22f),
+                color = arcColor.copy(alpha = 0.25f),
                 startAngle = -90f,
                 sweepAngle = sweep,
                 useCenter = false,
                 topLeft = Offset(cx - r, cy - r),
                 size = Size(r * 2, r * 2),
-                style = Stroke(width = stroke * 1.55f, cap = StrokeCap.Round)
+                style = Stroke(width = stroke * 1.65f, cap = StrokeCap.Round)
             )
             drawArc(
-                color = arcColor,
+                brush = Brush.sweepGradient(
+                    colors = listOf(arcColor, theme.secondaryAccent, arcColor),
+                    center = Offset(cx, cy)
+                ),
                 startAngle = -90f,
                 sweepAngle = sweep,
                 useCenter = false,
                 topLeft = Offset(cx - r, cy - r),
                 size = Size(r * 2, r * 2),
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = Color.White.copy(alpha = 0.25f),
+                startAngle = -90f,
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = Offset(cx - r, cy - r),
+                size = Size(r * 2, r * 2),
+                style = Stroke(width = stroke * 0.25f, cap = StrokeCap.Round)
+            )
+
+            val tipRad = (sweep - 90f) * (PI / 180.0)
+            val tipX = cx + (cos(tipRad) * r).toFloat()
+            val tipY = cy + (sin(tipRad) * r).toFloat()
+            drawCircle(
+                color = arcColor.copy(alpha = 0.40f),
+                radius = stroke * 0.88f,
+                center = Offset(tipX, tipY)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.92f),
+                radius = stroke * 0.28f,
+                center = Offset(tipX, tipY)
             )
         }
 
@@ -595,8 +699,25 @@ fun ThermalWaveformCanvas(
             .fillMaxWidth()
             .height(160.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(theme.surfaceElevated)
-            .border(1.dp, theme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.64f else 0.86f),
+                        theme.surface.copy(alpha = if (theme.isDark) 0.48f else 0.68f)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (theme.isDark) 0.22f else 0.85f),
+                        theme.outline.copy(alpha = 0.35f),
+                        Color.White.copy(alpha = 0.05f)
+                    )
+                ),
+                RoundedCornerShape(18.dp)
+            )
             .padding(14.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -664,10 +785,18 @@ fun ThermalWaveformCanvas(
                 path = fillPath,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        lineAccent.copy(alpha = 0.25f),
+                        lineAccent.copy(alpha = 0.32f),
+                        theme.secondaryAccent.copy(alpha = 0.08f),
                         Color.Transparent
                     )
                 )
+            )
+
+            // Outer luminous halo stroke
+            drawPath(
+                path = linePath,
+                color = lineAccent.copy(alpha = 0.24f),
+                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
             )
 
             drawPath(
@@ -675,13 +804,23 @@ fun ThermalWaveformCanvas(
                 brush = Brush.horizontalGradient(
                     colors = listOf(theme.secondaryAccent, lineAccent)
                 ),
-                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
             )
 
             val lastY = yForTemp(points.last())
             drawCircle(
+                color = lineAccent.copy(alpha = 0.28f),
+                radius = 9.dp.toPx(),
+                center = Offset(w, lastY)
+            )
+            drawCircle(
                 color = lineAccent,
-                radius = 4.dp.toPx(),
+                radius = 4.6.dp.toPx(),
+                center = Offset(w, lastY)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.92f),
+                radius = 2.dp.toPx(),
                 center = Offset(w, lastY)
             )
         }
@@ -726,9 +865,26 @@ fun PerChargeCapacityBarChart(
         modifier = modifier
             .fillMaxWidth()
             .height(175.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(theme.surfaceElevated.copy(alpha = 0.72f))
-            .border(1.dp, theme.outline.copy(alpha = 0.42f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.62f else 0.85f),
+                        theme.surface.copy(alpha = if (theme.isDark) 0.45f else 0.66f)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (theme.isDark) 0.22f else 0.85f),
+                        theme.outline.copy(alpha = 0.35f),
+                        Color.White.copy(alpha = 0.05f)
+                    )
+                ),
+                RoundedCornerShape(18.dp)
+            )
             .padding(14.dp)
     ) {
         val points = if (valid.isNotEmpty()) {
@@ -833,7 +989,8 @@ fun PerChargeCapacityBarChart(
                         path = fillPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                theme.secondaryAccent.copy(alpha = 0.28f),
+                                theme.secondaryAccent.copy(alpha = 0.34f),
+                                theme.primaryAccent.copy(alpha = 0.08f),
                                 Color.Transparent
                             )
                         )
@@ -841,16 +998,37 @@ fun PerChargeCapacityBarChart(
 
                     drawPath(
                         path = linePath,
-                        color = theme.secondaryAccent,
+                        color = theme.secondaryAccent.copy(alpha = 0.24f),
+                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    drawPath(
+                        path = linePath,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(theme.primaryAccent, theme.secondaryAccent)
+                        ),
                         style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
                     )
 
                     plotPoints.forEachIndexed { idx, cap ->
                         val x = idx * stepX
                         val y = yFor(cap)
+                        val isLatest = idx == plotPoints.lastIndex
+                        if (isLatest) {
+                            drawCircle(
+                                color = theme.secondaryAccent.copy(alpha = 0.30f),
+                                radius = 8.5.dp.toPx(),
+                                center = Offset(x, y)
+                            )
+                        }
                         drawCircle(
                             color = theme.secondaryAccent,
-                            radius = 4.dp.toPx(),
+                            radius = if (isLatest) 4.8.dp.toPx() else 3.8.dp.toPx(),
+                            center = Offset(x, y)
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.92f),
+                            radius = if (isLatest) 2.1.dp.toPx() else 1.5.dp.toPx(),
                             center = Offset(x, y)
                         )
                     }

@@ -306,4 +306,49 @@ class ExampleRobolectricTest {
         assertTrue("Charge limit 60% should persist without 70% clamp", repo.getInitialUserSettingsSync().chargeLimitAlertPercent == 60)
         println("TEST_6_APPLICATION_ID_MAIN_ACTIVITY_RESUMED_SUCCESSFULLY")
     }
+
+    @Test
+    fun testV31ReleaseFeaturesAndSotSleepAccuracy() {
+        // 1. BootCompletedReceiver restarts monitor on both boot and package update
+        assertTrue(com.example.service.BootCompletedReceiver.shouldRestartMonitor(Intent.ACTION_BOOT_COMPLETED))
+        assertTrue(com.example.service.BootCompletedReceiver.shouldRestartMonitor(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertTrue(!com.example.service.BootCompletedReceiver.shouldRestartMonitor(Intent.ACTION_BATTERY_LOW))
+
+        // 2. BatteryLossCalculator returns 0% awake (not 100%) when no standby data exists
+        val freshUnplugged = com.example.data.telemetry.LiveBatterySnapshot.default().copy(
+            socPercent = 98,
+            usedPercentSinceLastCharge = 2,
+            realScreenOnTimeMs = 10 * 60_000L,
+            realBackgroundTimeMs = 0L,
+            deepSleepTimeMs = 0L,
+            sessionResetReason = "Since Unplugged"
+        )
+        val freshLoss = com.example.data.telemetry.BatteryLossCalculator.compute(
+            snap = freshUnplugged,
+            usageTodayScreenOnMs = 5 * 3_600_000L,
+            designCapacityMah = 4500
+        )
+        assertTrue("Expected 0% deep sleep with no standby data", freshLoss.deepSleepPercent == 0f)
+        assertTrue("Expected 0% awake standby with no standby data", freshLoss.awakeStandbyPercent == 0f)
+        assertTrue(
+            "Expected unplugged session SOT not inflated by Midnight UsageStats",
+            freshLoss.effectiveScreenOnMs == 10 * 60_000L
+        )
+
+        // 3. Settings About Battery Pulse card opens & dismisses What's New dialog
+        dismissOnboardingIfVisible()
+        composeTestRule.onNodeWithTag("nav_tab_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasTestTag("settings_about_card"))
+        composeTestRule.onNodeWithTag("settings_about_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasTestTag("open_whats_new_btn"))
+        composeTestRule.onNodeWithTag("open_whats_new_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("whats_new_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("close_whats_new_btn").performClick()
+        composeTestRule.waitForIdle()
+        println("TEST_10_V31_RELEASE_AND_SOT_SLEEP_PASSED")
+    }
 }

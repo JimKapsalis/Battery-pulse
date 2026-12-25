@@ -1,0 +1,1 @@
+92c00ad031329f49b31fb4f76772a48eeb1dffa91862629e9304788eabb36c01  battery-pulse-debug.apk

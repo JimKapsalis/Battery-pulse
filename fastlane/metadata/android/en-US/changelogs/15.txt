@@ -1,0 +1,5 @@
+Battery Pulse v3.1 (Build 15) — Release Update:
+- Fixed SOT & Sleep tracking: Persistent screen state, OS UsageEvents recovery, accurate deep-sleep splitting, and clean Measuring state before sleep
+- Fixed Background App Usage: Shows background-only apps, reads OS foreground-service totals, removes artificial caps, and shows accurate background %
+- Upgraded Liquid-Glass Circles & Charts: Specular highlights, concentric orbital rings, luminous glow halos, glowing endpoint orbs, and frosted capsule bar rails
+- Theme-synced Home Widget, automatic post-update recovery (MY_PACKAGE_REPLACED), and in-app What's New dialog

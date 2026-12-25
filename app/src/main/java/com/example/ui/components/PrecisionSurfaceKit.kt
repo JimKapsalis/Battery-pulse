@@ -271,6 +271,20 @@ fun TelemetryCard(
             .border(1.dp, borderBrush, shape)
             .then(clickableMod)
     ) {
+        // Subtle liquid-glass upper highlight wash
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (theme.isDark) 0.06f else 0.36f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -632,7 +646,13 @@ fun SegmentedProportionBar(
             .fillMaxWidth()
             .height(height)
             .clip(CircleShape)
-            .background(theme.surfaceElevated.copy(alpha = 0.65f)),
+            .background(theme.surfaceElevated.copy(alpha = 0.65f))
+            .border(
+                width = 0.75.dp,
+                color = Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.55f),
+                shape = CircleShape
+            )
+            .padding(1.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (safeSegments.isEmpty()) {
@@ -640,7 +660,8 @@ fun SegmentedProportionBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight()
-                    .background(theme.outline.copy(alpha = 0.3f))
+                    .clip(CircleShape)
+                    .background(theme.outline.copy(alpha = 0.25f))
             )
         } else {
             safeSegments.forEach { (weight, color) ->
@@ -650,7 +671,14 @@ fun SegmentedProportionBar(
                         .weight(normalized)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(color)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    color.copy(alpha = 1f),
+                                    color.copy(alpha = 0.74f)
+                                )
+                            )
+                        )
                 )
             }
         }

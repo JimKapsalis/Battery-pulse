@@ -510,7 +510,7 @@ fun AppUsageScreen(
                         )
                         Text(
                             text = if (!uiState.hasUsageStatsPermission) {
-                                "Hardware SOT & Deep Sleep tracking work without Usage Access. Tap Enable above anytime for per-app breakdowns."
+                                "Hardware SOT & Sleep tracking work without Usage Access. Tap Enable above anytime for per-app breakdowns."
                             } else if (searchQuery.isNotBlank() || selectedDrainFilter != AppDrainFilter.ALL_APPS) {
                                 "No applications match the active filter."
                             } else {

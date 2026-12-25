@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v3.0%20(Build%2014)-00E676?style=for-the-badge&logo=android&logoColor=001F0E" alt="Release v3.0" />
+  <img src="https://img.shields.io/badge/Release-v3.1%20(Build%2015)-00E676?style=for-the-badge&logo=android&logoColor=001F0E" alt="Release v3.1" />
   <img src="https://img.shields.io/badge/Android-7.0%E2%80%9317%20(API%2024%E2%80%9336)-26C6DA?style=for-the-badge" alt="Android API 24-36" />
   <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose%20%2B%20M3-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin Compose" />
   <img src="https://img.shields.io/badge/Idle%20CPU-0.0%25%20Zero--Wakelock-00E676?style=for-the-badge" alt="Zero Idle Drain" />
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="assets/apk/battery-pulse-debug.apk"><strong>Download Latest APK (v3.0 • Build 14)</strong></a>
+  <a href="assets/apk/battery-pulse-debug.apk"><strong>Download Latest APK (v3.1 • Build 15)</strong></a>
   &nbsp;•&nbsp;
   <a href="CHANGELOG.md"><strong>Full Changelog</strong></a>
   &nbsp;•&nbsp;
@@ -50,46 +50,49 @@ Most battery monitors either waste battery polling in the background or display 
 
 ---
 
-## Direct APK Download & Release Assets (v3.0 • Build 14)
+## Direct APK Download & Release Assets (v3.1 • Build 15)
 
 Pre-built APK and synchronized changelogs are tracked directly in the repository for GitHub Releases, Orion Store, and F-Droid compatibility:
 
 | Asset | Path | Description |
 | :--- | :--- | :--- |
-| **Installable APK** | [`assets/apk/battery-pulse-debug.apk`](assets/apk/battery-pulse-debug.apk) | Latest **v3.0 (Build 14)** signed debug build |
+| **Installable APK** | [`assets/apk/battery-pulse-debug.apk`](assets/apk/battery-pulse-debug.apk) | Latest **v3.1 (Build 15)** signed debug build |
+| **Checksums** | [`assets/apk/SHA256SUMS.txt`](assets/apk/SHA256SUMS.txt) | SHA-256 integrity hash for `battery-pulse-debug.apk` |
+| **Release Notes** | [`assets/apk/RELEASE_NOTES_v3.1.md`](assets/apk/RELEASE_NOTES_v3.1.md) | Ready-to-publish GitHub Release description for v3.1 |
 | **Root Changelog** | [`CHANGELOG.md`](CHANGELOG.md) | Complete version history &amp; feature breakdown |
 | **Release Asset Changelog** | [`assets/CHANGELOG.md`](assets/CHANGELOG.md) &amp; [`assets/apk/CHANGELOG.md`](assets/apk/CHANGELOG.md) | Synchronized changelog bundled alongside APK assets |
-| **Fastlane Changelog** | [`fastlane/metadata/android/en-US/changelogs/14.txt`](fastlane/metadata/android/en-US/changelogs/14.txt) | Store listing release notes for Build 14 |
+| **Fastlane Changelog** | [`fastlane/metadata/android/en-US/changelogs/15.txt`](fastlane/metadata/android/en-US/changelogs/15.txt) | Store listing release notes for Build 15 |
 
 ---
 
 ## Feature Matrix
 
 ### 1. Liquid Glass Command Center Dashboard
-- **Fluid 360° Electric Core Gauge**: 48-tick orbital dial with dual-sine liquid fill wave, foreground charging electron micro-particles, odometer-style rolling telemetry counters, collapsing hero animation with a docked Top Bar mini-SoC ring, and a dynamic state-tinted `LiquidAmbientBackdrop`.
-- **Live Charging Curve & Real-Time Telemetry Grid**: Plots Wattage (`W`) and Temperature (`°C`) curves with `CC Bulk` / `CV Taper` / `Discharge Load` badges alongside Current (`mA`), Voltage (`V / mV`), Temperature (`°C`), and Power (`W`) tiles opening drag-to-dismiss **Glass Bottom Sheets** with haptic oscilloscope scrubbing.
-- **Exact SOT vs. Deep Sleep `%` & `mAh` Lost**: Proportional segmented bar + breakdown showing exact percentage (`-%`) and capacity (`mAh`) consumed during **Screen On (SOT)**, **Kernel Deep Sleep**, and **Awake Background**.
+- **Fluid 360° Electric Core Gauge**: 48-tick orbital dial with dual-sine liquid fill wave, upper-left specular crescent rim, concentric frosted rings, luminous endpoint orb, foreground charging electron micro-particles, odometer-style rolling telemetry counters, collapsing hero animation with a docked Top Bar mini-SoC ring, and a dynamic state-tinted `LiquidAmbientBackdrop`.
+- **Live Charging Curve & Real-Time Telemetry Grid**: Smoked-glass recessed charts with dual-stroke luminous glow halos plotting Wattage (`W`) and Temperature (`°C`) curves (`CC Bulk` / `CV Taper` / `Discharge Load`), mini Ampere sparkline, and tiles opening drag-to-dismiss **Glass Bottom Sheets** with haptic oscilloscope scrubbing.
+- **Exact SOT vs. Standby `%` & `mAh` Lost**: Proportional segmented bar + breakdown showing percentage (`-%`) and capacity (`mAh`) consumed during **Screen On (SOT)**, **Kernel Deep Sleep**, and **Awake Background**.
 
 ### 2. Compact Setup & "About Your Battery" Showcase
 - **Ultra-Compact Permission Strip**: Permissions occupy a minimal 2×2 interactive strip at the top so the first-launch screen immediately highlights **"About Your Battery"**—complete with your live gauge, real-time `mA`/`W`/`V`/`°C`, design capacity, coulomb counter, thermal headroom, charge cycles, and Android HAL policy.
 - **Family Link Compatible**: Usage Access is **optional** during setup so devices managed by Google Family Link or restricted profiles can launch and monitor hardware telemetry with zero blockers.
-- **Eco Background Auto-Reset**: Built-in toggle in Setup and Settings automatically resets SOT & Deep Sleep counters on unplug, full charge, and midnight while trimming memory caches.
+- **Eco Background Auto-Reset**: Built-in toggle in Setup and Settings automatically resets SOT & Sleep counters on unplug, full charge, and midnight while trimming memory caches.
 
 ### 3. Per-App Power Drain Analyzer & 7-Day Trend
-- **Slim Optional Permission Bar**: Compact single-row prompt when Usage Access is not granted, keeping SOT/Standby lost cards and the **Interactive 7-Day Screen Time & Battery Trend** chart immediately visible.
+- **Slim Optional Permission Bar**: Compact single-row prompt when Usage Access is not granted, keeping the **SOT & Sleep** summary link and the **Interactive 7-Day Screen Time & Battery Trend** frosted-glass chart (with capsule bar rails and glowing spline nodes) immediately visible.
 - **Accurate Foreground vs. Background Tracking**: Built on `UsageEvents` with launcher exclusion, multi-activity session merging, and per-app proportional drain bars + detailed **App Drain Inspector** glass sheet.
 
-### 4. Kernel Deep Sleep & Standby Efficiency
-- **36-Tick Deep Sleep Core Dial**: Measures true kernel CPU sleep (`elapsedRealtime - uptimeMillis`) vs. wake-lock awake time.
-- **Clean Standby Calibration**: Filters out screen-wake current spikes to report realistic deep-sleep (`~15 mA` / `~0.33%/hr`) vs. awake-standby drain rates.
+### 4. SOT & Sleep Efficiency Engine
+- **36-Tick Liquid Glass Deep Sleep Dial**: Measures true kernel CPU sleep (`elapsedRealtime - uptimeMillis`) vs. wake-lock awake time, with persistent screen state tracking and OS `UsageEvents` session recovery so overnight sleep stays accurate even after app restarts.
+- **Consolidated SOT Lost & Standby Lost**: Unifies Screen-On loss, Standby loss, Power Share Split, and Deep Sleep efficiency on one tab, displaying a clean `MEASURING` state until real screen-off data is recorded.
 
 ### 5. Battery Health, Wear Rate & 30-Day History
-- **Health Calibration Dial & 30-Day Interactive Area Chart**: Tracks estimated full capacity (`mAh`) vs. factory design capacity with haptic touch-scrubbing `7D / 14D / 30D` history stored in Room SQLite.
+- **Health Calibration Dial & 30-Day Interactive Area Chart**: Frosted glass `7D / 14D / 30D` chart with haptic touch-scrubbing, luminous glow spline, and exponential Li-Ion Wear Guard curve (`60%–100%` charge target) stored in Room SQLite.
 - **Android 16–17 Battery & Thermal HAL**: Reads `EXTRA_CHARGING_STATUS`, `PROPERTY_STATE_OF_HEALTH`, charging policy, and `PowerManager` thermal headroom when supported by the device.
 
-### 6. Six Visual Themes & Glassmorphic Home Widget
+### 6. Six Visual Themes, In-App Release Notes & Theme-Synced Home Widget
 - **6 Precision Themes**: *Obsidian Pulse*, *Cyber Plasma*, *Solar Amber*, *Deep Ocean*, *Pure Glass OLED* (`#000000` AMOLED black), and *Daylight Lab* (high-contrast light mode).
-- **Glassmorphic Jetpack Glance Home Widget**: Translucent obsidian home widget featuring the Neon Eco Battery icon, 10-segment SoC bar, live `mA` / `W` / `mV`, and thermal status strip.
+- **Theme-Synced Jetpack Glance Home Widget**: Automatically mirrors your selected app theme (dark/light polarity + accents) with the Neon Eco Battery icon, 10-segment SoC bar, live `mA` / `W` / `mV`, and active charge target badge.
+- **In-App Version & Release Notes**: Check your installed build and read **What's New** directly from Settings.
 
 ---
 
@@ -139,7 +142,7 @@ gradle :app:testDebugUnitTest
 │   │   ├── ui/
 │   │   │   ├── components/               # PrecisionSurfaceKit, Gauges, Setup Wizard, Dialogs
 │   │   │   ├── screens/                  # Dashboard, AppUsage, DeepSleep, Health, Settings, 7-Day Trend
-│   │   │   └── theme/                    # 5 curated themes + bundled JetBrainsMono & SpaceGrotesk
+│   │   │   └── theme/                    # 6 curated themes + bundled JetBrainsMono & SpaceGrotesk
 │   │   └── widget/                       # Jetpack Glance Home Screen Widget
 │   └── src/test/                         # Robolectric + Compose UI verification tests
 ├── assets/

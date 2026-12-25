@@ -523,10 +523,27 @@ private fun ChargeWearProtectionCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(92.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(theme.surfaceElevated.copy(alpha = 0.72f))
-                .border(1.dp, theme.outline.copy(alpha = 0.32f), RoundedCornerShape(14.dp))
+                .height(98.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.64f else 0.86f),
+                            theme.surface.copy(alpha = if (theme.isDark) 0.44f else 0.64f)
+                        )
+                    )
+                )
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (theme.isDark) 0.22f else 0.86f),
+                            theme.outline.copy(alpha = 0.30f),
+                            Color.White.copy(alpha = 0.05f)
+                        )
+                    ),
+                    RoundedCornerShape(16.dp)
+                )
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -581,12 +598,23 @@ private fun ChargeWearProtectionCard(
                 drawPath(
                     path = curvePath,
                     brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            theme.primaryAccent.copy(alpha = 0.24f),
+                            theme.warningAccent.copy(alpha = 0.24f),
+                            theme.dangerAccent.copy(alpha = 0.24f)
+                        )
+                    ),
+                    style = Stroke(width = 6.2.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawPath(
+                    path = curvePath,
+                    brush = Brush.horizontalGradient(
                         colors = listOf(theme.primaryAccent, theme.warningAccent, theme.dangerAccent)
                     ),
                     style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
                 )
 
-                // Selected target vertical crosshair + glowing marker
+                // Selected target vertical crosshair + glowing glass orb
                 val selNorm = ((clampedLimit - 60f) / 40f).coerceIn(0f, 1f)
                 val selX = selNorm * w
                 val selY = h - (wearCycles * h * 0.84f) - h * 0.08f
@@ -598,13 +626,18 @@ private fun ChargeWearProtectionCard(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f), 0f)
                 )
                 drawCircle(
-                    color = limitAccent.copy(alpha = 0.26f),
-                    radius = 10.dp.toPx(),
+                    color = limitAccent.copy(alpha = 0.28f),
+                    radius = 10.5.dp.toPx(),
                     center = Offset(selX, selY)
                 )
                 drawCircle(
                     color = limitAccent,
-                    radius = 5.dp.toPx(),
+                    radius = 5.2.dp.toPx(),
+                    center = Offset(selX, selY)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.92f),
+                    radius = 2.2.dp.toPx(),
                     center = Offset(selX, selY)
                 )
             }
@@ -974,8 +1007,26 @@ fun HistoricalBatteryHealth30DayChartCard(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(theme.surfaceElevated.copy(alpha = 0.55f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.62f else 0.85f),
+                                theme.surface.copy(alpha = if (theme.isDark) 0.42f else 0.64f)
+                            )
+                        )
+                    )
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (theme.isDark) 0.22f else 0.85f),
+                                theme.outline.copy(alpha = 0.30f),
+                                Color.White.copy(alpha = 0.05f)
+                            )
+                        ),
+                        RoundedCornerShape(16.dp)
+                    )
                     .pointerInput(activeSeries.size) {
                         detectTapGestures { offset ->
                             if (size.width > 0 && activeSeries.isNotEmpty()) {
@@ -1067,6 +1118,12 @@ fun HistoricalBatteryHealth30DayChartCard(
 
                     drawPath(
                         path = linePath,
+                        color = theme.primaryAccent.copy(alpha = 0.24f),
+                        style = Stroke(width = 6.2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    drawPath(
+                        path = linePath,
                         brush = Brush.horizontalGradient(
                             colors = listOf(theme.secondaryAccent, theme.primaryAccent)
                         ),
@@ -1083,18 +1140,23 @@ fun HistoricalBatteryHealth30DayChartCard(
                         pathEffect = dashEffect
                     )
                     drawCircle(
-                        color = theme.primaryAccent.copy(alpha = 0.28f),
-                        radius = 8.5.dp.toPx(),
+                        color = theme.primaryAccent.copy(alpha = 0.30f),
+                        radius = 9.5.dp.toPx(),
                         center = Offset(activeX, activeY)
                     )
                     drawCircle(
                         color = theme.surface,
-                        radius = 5.dp.toPx(),
+                        radius = 5.4.dp.toPx(),
                         center = Offset(activeX, activeY)
                     )
                     drawCircle(
                         color = theme.primaryAccent,
-                        radius = 3.6.dp.toPx(),
+                        radius = 3.8.dp.toPx(),
+                        center = Offset(activeX, activeY)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.92f),
+                        radius = 1.6.dp.toPx(),
                         center = Offset(activeX, activeY)
                     )
                 }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.BuildConfig
 import com.example.data.repository.TelemetryBenchMode
 import com.example.data.usage.AppUsageManager
 import com.example.ui.BatteryGuruUiState
@@ -95,6 +97,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var showResetConfirmDialog by remember { mutableStateOf(false) }
+    var showWhatsNewDialog by remember { mutableStateOf(false) }
 
     var hasNotifPerm by remember { mutableStateOf(SystemSettingsHelper.hasNotificationPermission(context)) }
     var hasBgPerm by remember { mutableStateOf(SystemSettingsHelper.isIgnoringBatteryOptimizations(context)) }
@@ -168,6 +171,85 @@ fun SettingsScreen(
         }
     }
 
+    if (showWhatsNewDialog) {
+        GlassModalSheetDialog(
+            onDismiss = { showWhatsNewDialog = false },
+            modifier = Modifier.testTag("whats_new_dialog")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "What's New in v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = theme.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Build ${BuildConfig.VERSION_CODE} • Release Update",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = theme.primaryAccent
+                    )
+                }
+                StatusPillBadge(text = "LATEST", color = theme.primaryAccent)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "• Theme-synced Home Widget: Widget accents, light/dark polarity, and charging target pill now follow your active app theme.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+                Text(
+                    text = "• Seamless update recovery: Background monitoring now resumes automatically after installing app updates (MY_PACKAGE_REPLACED).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+                Text(
+                    text = "• Unified SOT & Sleep tab: SOT Lost, Standby Lost, Power Share Split, and Deep Sleep live together with consistent BatteryLossCalculator math.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+                Text(
+                    text = "• Fixed SOT & Sleep accuracy: Persists screen state, syncs OS screen events across restarts, splits kernel deep sleep properly, and shows Measuring until real sleep data arrives.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+                Text(
+                    text = "• Accurate Background App Usage: Captures background-only services (music, GPS, messaging), reads OS foreground-service totals, and shows background-only % drained.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+                Text(
+                    text = "• Upgraded Liquid-Glass Circles & Charts: Specular inner discs, concentric orbital rings, luminous glow halos, glowing endpoint orbs, and frosted capsule bar rails across all screens.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+                Text(
+                    text = "• In-app Version & Release Notes: Check your installed build and changelog anytime right from Settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+            }
+            Button(
+                onClick = { showWhatsNewDialog = false },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = theme.primaryAccent,
+                    contentColor = if (theme.isDark) Color(0xFF001F0E) else Color.White
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("close_whats_new_btn")
+            ) {
+                Text("Got it", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -205,7 +287,7 @@ fun SettingsScreen(
                 // Background Auto-Reset (Eco Efficiency Mode) Toggle
                 SettingsSwitchRow(
                     title = "Background Auto-Reset (Eco Mode)",
-                    subtitle = "Auto-resets SOT & Deep Sleep on unplug / full charge / midnight & trims RAM for 0% idle drain",
+                    subtitle = "Auto-resets SOT & Sleep on unplug / full charge / midnight & trims RAM for 0% idle drain",
                     checked = uiState.settings.isBackgroundAutoResetEnabled,
                     onCheckedChange = onToggleBackgroundAutoReset,
                     trackColor = theme.primaryAccent,
@@ -695,6 +777,53 @@ fun SettingsScreen(
                             modifier = Modifier.testTag("bench_mode_${mode.name}")
                         )
                     }
+                }
+            }
+        }
+
+        // 6. About & Release Notes Card
+        item {
+            TelemetryCard(
+                cornerRadius = 20.dp,
+                contentPadding = 16.dp,
+                modifier = Modifier.testTag("settings_about_card")
+            ) {
+                SectionHeaderRow(
+                    icon = Icons.Filled.Info,
+                    eyebrow = "ABOUT BATTERY PULSE",
+                    title = "Version ${BuildConfig.VERSION_NAME}",
+                    iconTint = theme.secondaryAccent,
+                    trailing = {
+                        StatusPillBadge(
+                            text = "BUILD ${BuildConfig.VERSION_CODE}",
+                            color = theme.primaryAccent
+                        )
+                    }
+                )
+                Text(
+                    text = "Package ${BuildConfig.APPLICATION_ID} • Zero-wakelock telemetry with persistent 60%–100% wear guard.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary
+                )
+                OutlinedButton(
+                    onClick = { showWhatsNewDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_whats_new_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = null,
+                        tint = theme.secondaryAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "What's New in v${BuildConfig.VERSION_NAME}",
+                        color = theme.secondaryAccent,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

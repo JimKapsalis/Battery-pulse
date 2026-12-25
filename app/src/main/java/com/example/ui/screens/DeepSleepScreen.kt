@@ -170,13 +170,19 @@ fun DeepSleepScreen(
                     }
                 )
 
+                val hasStandbyMeasured = loss.effectiveScreenOffMs >= 1_000L || loss.deepSleepMs >= 1_000L
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     DeepSleepCoreDial(
                         deepSleepPercent = deepSleepPct,
-                        deepSleepDurationText = "${formatDur(loss.deepSleepMs)} · ${formatLostPct(bgLostPct)} lost"
+                        deepSleepDurationText = if (hasStandbyMeasured) {
+                            "${formatDur(loss.deepSleepMs)} · ${formatLostPct(bgLostPct)} lost"
+                        } else {
+                            "Waiting for sleep"
+                        },
+                        hasMeasuredStandby = hasStandbyMeasured
                     )
                 }
 
@@ -630,6 +636,7 @@ fun DeepSleepScreen(
 
         // 4. Sleep vs. Awake Duty Cycle Card
         item {
+            val hasStandbyMeasured = loss.effectiveScreenOffMs >= 1_000L || loss.deepSleepMs >= 1_000L
             TelemetryCard(cornerRadius = 18.dp, contentPadding = 16.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -643,16 +650,28 @@ fun DeepSleepScreen(
                         fontWeight = FontWeight.Bold
                     )
                     StatusPillBadge(
-                        text = if (deepSleepPct >= 80f) "OPTIMAL" else "WAKELOCKS",
-                        color = if (deepSleepPct >= 80f) theme.primaryAccent else theme.warningAccent
+                        text = when {
+                            !hasStandbyMeasured -> "MEASURING"
+                            deepSleepPct >= 80f -> "OPTIMAL"
+                            else -> "WAKELOCKS"
+                        },
+                        color = when {
+                            !hasStandbyMeasured -> theme.secondaryAccent
+                            deepSleepPct >= 80f -> theme.primaryAccent
+                            else -> theme.warningAccent
+                        }
                     )
                 }
 
                 SegmentedProportionBar(
-                    segments = listOf(
-                        deepSleepPct.coerceAtLeast(4f) to theme.primaryAccent,
-                        awakeStandbyPct.coerceAtLeast(4f) to theme.warningAccent
-                    ),
+                    segments = if (hasStandbyMeasured) {
+                        listOf(
+                            deepSleepPct.coerceAtLeast(4f) to theme.primaryAccent,
+                            awakeStandbyPct.coerceAtLeast(4f) to theme.warningAccent
+                        )
+                    } else {
+                        listOf(100f to theme.outline.copy(alpha = 0.4f))
+                    },
                     height = 9.dp
                 )
 
@@ -747,6 +766,7 @@ fun DeepSleepScreen(
             items(backgroundDrainerApps, key = { "bg_${it.packageName}" }) { appItem ->
                 BackgroundDrainAppRow(
                     item = appItem,
+                    designCapacityMah = designCap,
                     onClick = { AppUsageManager.openAppDetails(context, appItem.packageName) }
                 )
             }
@@ -758,17 +778,19 @@ fun DeepSleepScreen(
 private fun DeepSleepCoreDial(
     deepSleepPercent: Float,
     deepSleepDurationText: String,
+    hasMeasuredStandby: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val theme = LocalAppVisualTheme.current
     val ringColor = when {
+        !hasMeasuredStandby -> theme.secondaryAccent
         deepSleepPercent >= 80f -> theme.primaryAccent
         deepSleepPercent >= 55f -> theme.secondaryAccent
         else -> theme.warningAccent
     }
 
     Box(
-        modifier = modifier.size(182.dp),
+        modifier = modifier.size(190.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -779,15 +801,16 @@ private fun DeepSleepCoreDial(
             val cy = h / 2f
             val strokeWidth = 12.dp.toPx()
             val outerR = (minOf(w, h) / 2f) - 3.dp.toPx()
-            val radius = outerR - strokeWidth * 1.4f
+            val radius = outerR - strokeWidth * 1.45f
+            val innerDiscR = (radius - strokeWidth * 0.72f).coerceAtLeast(8f)
             val arcTopLeft = Offset(cx - radius, cy - radius)
             val arcSize = Size(radius * 2f, radius * 2f)
 
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        ringColor.copy(alpha = 0.04f),
-                        ringColor.copy(alpha = 0.14f),
+                        ringColor.copy(alpha = 0.05f),
+                        ringColor.copy(alpha = 0.16f),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
@@ -797,9 +820,9 @@ private fun DeepSleepCoreDial(
                 center = Offset(cx, cy)
             )
 
-            // 36 precision tick marks
+            // 36 precision outer ticks
             val ticks = 36
-            val activeTicks = ((deepSleepPercent / 100f) * ticks).roundToInt()
+            val activeTicks = if (hasMeasuredStandby) ((deepSleepPercent / 100f) * ticks).roundToInt() else 0
             for (i in 0 until ticks) {
                 val rad = ((i * (360f / ticks)) - 90f) * (PI / 180.0)
                 val len = if (i % 9 == 0) 5.dp.toPx() else 2.5.dp.toPx()
@@ -808,7 +831,7 @@ private fun DeepSleepCoreDial(
                 val ex = cx + (cos(rad) * outerR).toFloat()
                 val ey = cy + (sin(rad) * outerR).toFloat()
                 drawLine(
-                    color = if (i <= activeTicks) ringColor.copy(alpha = 0.72f) else theme.outline.copy(alpha = 0.28f),
+                    color = if (i <= activeTicks && hasMeasuredStandby) ringColor.copy(alpha = 0.76f) else theme.outline.copy(alpha = 0.28f),
                     start = Offset(sx, sy),
                     end = Offset(ex, ey),
                     strokeWidth = 1.4.dp.toPx(),
@@ -816,32 +839,96 @@ private fun DeepSleepCoreDial(
                 )
             }
 
+            // Frosted inner glass disc + specular highlight crescent
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.86f else 0.96f),
+                        theme.background.copy(alpha = if (theme.isDark) 0.76f else 0.88f)
+                    ),
+                    center = Offset(cx - innerDiscR * 0.22f, cy - innerDiscR * 0.26f),
+                    radius = innerDiscR * 1.35f
+                ),
+                radius = innerDiscR,
+                center = Offset(cx, cy)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = if (theme.isDark) 0.14f else 0.68f),
+                radius = innerDiscR,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.1.dp.toPx())
+            )
+            drawArc(
+                color = Color.White.copy(alpha = if (theme.isDark) 0.24f else 0.75f),
+                startAngle = -148f,
+                sweepAngle = 72f,
+                useCenter = false,
+                topLeft = Offset(cx - innerDiscR * 0.89f, cy - innerDiscR * 0.89f),
+                size = Size(innerDiscR * 1.78f, innerDiscR * 1.78f),
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            // Recessed track + faint concentric orbital rim
             drawCircle(
                 color = theme.outline.copy(alpha = 0.25f),
                 radius = radius,
                 center = Offset(cx, cy),
                 style = Stroke(width = strokeWidth)
             )
+            drawCircle(
+                color = Color.White.copy(alpha = if (theme.isDark) 0.06f else 0.35f),
+                radius = radius + strokeWidth * 0.5f,
+                center = Offset(cx, cy),
+                style = Stroke(width = 0.8.dp.toPx())
+            )
 
-            val sweepAngle = (deepSleepPercent.coerceIn(2f, 100f) / 100f) * 360f
-            drawArc(
-                color = ringColor.copy(alpha = 0.24f),
-                startAngle = -90f,
-                sweepAngle = sweepAngle,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = strokeWidth * 1.65f, cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = ringColor,
-                startAngle = -90f,
-                sweepAngle = sweepAngle,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-            )
+            if (hasMeasuredStandby) {
+                val sweepAngle = (deepSleepPercent.coerceIn(2f, 100f) / 100f) * 360f
+                drawArc(
+                    color = ringColor.copy(alpha = 0.26f),
+                    startAngle = -90f,
+                    sweepAngle = sweepAngle,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth * 1.7f, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(ringColor, theme.secondaryAccent, ringColor),
+                        center = Offset(cx, cy)
+                    ),
+                    startAngle = -90f,
+                    sweepAngle = sweepAngle,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = Color.White.copy(alpha = 0.25f),
+                    startAngle = -90f,
+                    sweepAngle = sweepAngle,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth * 0.26f, cap = StrokeCap.Round)
+                )
+
+                val tipRad = (sweepAngle - 90f) * (PI / 180.0)
+                val tipX = cx + (cos(tipRad) * radius).toFloat()
+                val tipY = cy + (sin(tipRad) * radius).toFloat()
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.40f),
+                    radius = strokeWidth * 0.90f,
+                    center = Offset(tipX, tipY)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.92f),
+                    radius = strokeWidth * 0.28f,
+                    center = Offset(tipX, tipY)
+                )
+            }
         }
 
         Column(
@@ -850,7 +937,7 @@ private fun DeepSleepCoreDial(
             modifier = Modifier.padding(horizontal = 24.dp)
         ) {
             Text(
-                text = String.format(Locale.US, "%.0f%%", deepSleepPercent),
+                text = if (hasMeasuredStandby) String.format(Locale.US, "%.0f%%", deepSleepPercent) else "—",
                 style = MaterialTheme.typography.displayMedium.copy(
                     fontSize = 32.sp,
                     lineHeight = 36.sp,
@@ -884,9 +971,12 @@ private fun DeepSleepCoreDial(
 @Composable
 private fun BackgroundDrainAppRow(
     item: AppBatteryUsageItem,
+    designCapacityMah: Int,
     onClick: () -> Unit
 ) {
     val theme = LocalAppVisualTheme.current
+    val bgPercent = ((item.backgroundDrainMah / designCapacityMah.coerceAtLeast(1500).toFloat()) * 100f)
+        .coerceIn(0f, 100f)
     TelemetryCard(
         cornerRadius = 15.dp,
         contentPadding = 13.dp,
@@ -923,7 +1013,7 @@ private fun BackgroundDrainAppRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = String.format(Locale.US, "%.1f mAh · -%.1f%%", item.backgroundDrainMah, item.batteryPercentConsumed),
+                    text = String.format(Locale.US, "%.1f mAh · -%.1f%%", item.backgroundDrainMah, bgPercent),
                     style = MaterialTheme.typography.labelLarge,
                     fontFamily = JetBrainsMonoFontFamily,
                     color = if (item.isHighBackgroundDrainer) theme.warningAccent else theme.primaryAccent,

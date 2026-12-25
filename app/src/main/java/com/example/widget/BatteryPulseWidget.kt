@@ -38,6 +38,7 @@ import androidx.glance.unit.ColorProvider
 import com.example.R
 import com.example.data.telemetry.HardwareBatteryReader
 import com.example.data.telemetry.ThermalZone
+import com.example.ui.theme.AppVisualTheme
 import java.util.Locale
 
 class BatteryPulseWidget : GlanceAppWidget() {
@@ -45,32 +46,39 @@ class BatteryPulseWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val reader = HardwareBatteryReader(context)
         val snap = reader.readSnapshot()
+        val prefs = context.getSharedPreferences("battery_pulse_fast_boot_prefs", Context.MODE_PRIVATE)
+        val theme = AppVisualTheme.fromId(prefs.getString("selected_theme_id", "volt_emerald") ?: "volt_emerald")
+        val chargeLimitPct = prefs.getInt("charge_limit_percent", 85).coerceIn(60, 100)
 
-        val primaryGreen = Color(0xFF00E676)
-        val secondaryCyan = Color(0xFF00E5FF)
-        val warningAmber = Color(0xFFFFB300)
-        val dangerCoral = Color(0xFFFF5252)
+        val primaryAccent = theme.primaryAccent
+        val secondaryAccent = theme.secondaryAccent
+        val warningAmber = theme.warningAccent
+        val dangerCoral = theme.dangerAccent
 
-        // Translucent Smoked-Glass Obsidian Widget Palette
-        val glassBackdrop = Color(0xDC080E14)
-        val glassSurface = Color(0x52172634)
-        val glassRim = Color(0x38FFFFFF)
-        val textPrimary = Color(0xFFF0F9F4)
-        val textSecondary = Color(0xFF9BB6AA)
+        // Theme-synced Translucent Glass Widget Palette
+        val glassBackdrop = theme.background.copy(alpha = if (theme.isDark) 0.88f else 0.94f)
+        val glassSurface = theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.62f else 0.82f)
+        val glassRim = if (theme.isDark) Color(0x38FFFFFF) else theme.outline.copy(alpha = 0.72f)
+        val textPrimary = theme.textPrimary
+        val textSecondary = theme.textSecondary
 
         val thermalColor = when (snap.thermalStressZone) {
-            ThermalZone.COOL, ThermalZone.OPTIMAL -> primaryGreen
+            ThermalZone.COOL, ThermalZone.OPTIMAL -> primaryAccent
             ThermalZone.ELEVATED -> warningAmber
             ThermalZone.CRITICAL -> dangerCoral
         }
         val stateAccent = when {
             snap.temperatureC >= 41f -> dangerCoral
-            snap.isCharging -> primaryGreen
-            else -> secondaryCyan
+            snap.isCharging -> primaryAccent
+            else -> secondaryAccent
         }
 
         val currentSign = if (snap.currentNowMa >= 0) "+" else ""
-        val socFraction = (snap.socPercent.coerceIn(4, 100) / 100f)
+        val statusBadgeText = when {
+            snap.isCharging && snap.socPercent >= chargeLimitPct -> "LIMIT $chargeLimitPct%"
+            snap.isCharging -> "CHARGING • $chargeLimitPct%"
+            else -> "DISCHARGING"
+        }
 
         provideContent {
             GlanceTheme {
@@ -124,7 +132,7 @@ class BatteryPulseWidget : GlanceAppWidget() {
                                     modifier = GlanceModifier
                                         .background(
                                             ColorProvider(
-                                                if (snap.isCharging) primaryGreen.copy(alpha = 0.24f)
+                                                if (snap.isCharging) primaryAccent.copy(alpha = 0.24f)
                                                 else glassSurface
                                             )
                                         )
@@ -132,10 +140,10 @@ class BatteryPulseWidget : GlanceAppWidget() {
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        text = if (snap.isCharging) "CHARGING" else "DISCHARGING",
+                                        text = statusBadgeText,
                                         style = TextStyle(
                                             color = ColorProvider(
-                                                if (snap.isCharging) primaryGreen else textSecondary
+                                                if (snap.isCharging) primaryAccent else textSecondary
                                             ),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold

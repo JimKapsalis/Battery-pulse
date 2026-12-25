@@ -358,6 +358,27 @@ fun ScreenTimeBatteryTrendCard(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                theme.surfaceElevated.copy(alpha = if (theme.isDark) 0.58f else 0.84f),
+                                theme.surface.copy(alpha = if (theme.isDark) 0.42f else 0.62f)
+                            )
+                        )
+                    )
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (theme.isDark) 0.20f else 0.82f),
+                                theme.outline.copy(alpha = 0.30f),
+                                Color.White.copy(alpha = 0.05f)
+                            )
+                        ),
+                        RoundedCornerShape(16.dp)
+                    )
+                    .padding(horizontal = 6.dp, vertical = 8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -378,7 +399,7 @@ fun ScreenTimeBatteryTrendCard(
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (isSelected) theme.primaryAccent.copy(alpha = 0.08f)
+                                    if (isSelected) theme.primaryAccent.copy(alpha = 0.12f)
                                     else Color.Transparent
                                 )
                                 .clickable {
@@ -393,29 +414,36 @@ fun ScreenTimeBatteryTrendCard(
                             Box(
                                 modifier = Modifier
                                     .width(18.dp)
-                                    .weight(1f),
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(theme.outline.copy(alpha = if (theme.isDark) 0.14f else 0.18f)),
                                 contentAlignment = Alignment.BottomCenter
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .fillMaxHeight(fraction)
-                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                        .clip(RoundedCornerShape(9.dp))
                                         .background(
                                             when {
                                                 rawValue <= 0.02f -> Brush.verticalGradient(
                                                     listOf(
                                                         theme.outline.copy(alpha = 0.35f),
-                                                        theme.outline.copy(alpha = 0.20f)
+                                                        theme.outline.copy(alpha = 0.16f)
                                                     )
                                                 )
                                                 isSelected -> Brush.verticalGradient(
                                                     listOf(theme.primaryAccent, theme.primaryAccent.copy(alpha = 0.55f))
                                                 )
                                                 else -> Brush.verticalGradient(
-                                                    listOf(theme.primaryAccent.copy(alpha = 0.65f), theme.primaryAccent.copy(alpha = 0.25f))
+                                                    listOf(theme.primaryAccent.copy(alpha = 0.72f), theme.primaryAccent.copy(alpha = 0.24f))
                                                 )
                                             }
+                                        )
+                                        .border(
+                                            width = 0.75.dp,
+                                            color = Color.White.copy(alpha = if (isSelected) 0.42f else if (rawValue <= 0.02f) 0.08f else 0.18f),
+                                            shape = RoundedCornerShape(9.dp)
                                         )
                                 )
                             }
@@ -462,29 +490,58 @@ fun ScreenTimeBatteryTrendCard(
                             }
                         }
 
+                        val fillPath = Path().apply {
+                            addPath(linePath)
+                            lineTo(offsets.last().x, size.height)
+                            lineTo(offsets.first().x, size.height)
+                            close()
+                        }
+
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    trendLineColor.copy(alpha = 0.22f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+
+                        // Luminous glow halo beneath the spline
+                        drawPath(
+                            path = linePath,
+                            color = trendLineColor.copy(alpha = 0.24f),
+                            style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                        )
+
                         drawPath(
                             path = linePath,
                             color = trendLineColor,
-                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                         )
 
                         offsets.forEachIndexed { idx, center ->
                             val isSel = idx == safeSelectedIndex
                             if (isSel) {
                                 drawCircle(
-                                    color = selectedNodeRingColor.copy(alpha = 0.28f),
-                                    radius = 7.5.dp.toPx(),
+                                    color = selectedNodeRingColor.copy(alpha = 0.30f),
+                                    radius = 9.dp.toPx(),
                                     center = center
                                 )
                             }
                             drawCircle(
                                 color = surfaceColor,
-                                radius = if (isSel) 4.8.dp.toPx() else 3.5.dp.toPx(),
+                                radius = if (isSel) 5.2.dp.toPx() else 3.8.dp.toPx(),
                                 center = center
                             )
                             drawCircle(
                                 color = if (isSel) selectedNodeRingColor else trendLineColor,
-                                radius = if (isSel) 3.4.dp.toPx() else 2.4.dp.toPx(),
+                                radius = if (isSel) 3.6.dp.toPx() else 2.5.dp.toPx(),
+                                center = center
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.90f),
+                                radius = if (isSel) 1.5.dp.toPx() else 1.0.dp.toPx(),
                                 center = center
                             )
                         }

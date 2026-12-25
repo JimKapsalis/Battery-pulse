@@ -4,5 +4,6 @@ Features:
 - Real-time hardware telemetry: Live Current (mA), Voltage (mV), Power (W), Temperature (°C), and Coulomb Counter (mAh).
 - Android 16-17 Battery & Thermal HAL diagnostics: Charging Policy HAL, State of Health HAL, and OS Thermal Headroom.
 - App Usage & Power Drain Analyzer: Measures real screen-on time and background service battery drain across installed apps.
-- Deep Sleep & Standby Efficiency: Tracks CPU suspend deep sleep percentage, standby mA drain, and auto-resets on unplug or full charge.
-- Home Screen Glance Widget: Real-time battery percentage, current, power, and thermal zone widget.
+- SOT & Sleep Analyzer: Combines SOT Lost, Standby Lost, Power Share Split, CPU deep sleep %, and standby mA drain with auto-reset on unplug or full charge.
+- Theme-Synced Home Screen Glance Widget: Real-time battery %, current, power, thermal zone, and charge target matching your selected theme.
+- Six Visual Themes & Diagnostics Bench: Includes Pure Glass OLED, Daylight Lab, 60%–100% wear guard, and built-in release notes.

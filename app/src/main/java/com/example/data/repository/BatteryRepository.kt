@@ -139,6 +139,7 @@ class BatteryRepository private constructor(
     private var lastSampleTimestampMs: Long = 0L
     private var lastPruneTimestampMs: Long = 0L
     private var lastAppUsageSampleMs: Long = 0L
+    private var lastScreenEventSyncMs: Long = 0L
     private var lastChargeTickTimestampMs: Long = 0L
     private var lastChargeDbUpdateMs: Long = 0L
     private var lastChargeRecordedSoc: Int = -1
@@ -359,7 +360,7 @@ class BatteryRepository private constructor(
         overrideIntent: Intent? = null,
         isScreenInteractive: Boolean = true
     ): LiveBatterySnapshot {
-        val hwSnapshot = hardwareReader.readSnapshot(overrideIntent)
+        val hwSnapshot = hardwareReader.readSnapshot(overrideIntent, isScreenInteractiveOverride = isScreenInteractive)
         val mode = _benchMode.value
         val snapshot = if (mode == TelemetryBenchMode.LIVE_HARDWARE) {
             hwSnapshot
@@ -373,13 +374,32 @@ class BatteryRepository private constructor(
         val thermalIntervalMs = if (inForeground) 15_000L else 300_000L
         val needThermalSample = forceBench || (now - lastSampleTimestampMs >= thermalIntervalMs)
         val needAppUsageSample = inForeground && isScreenInteractive && (now - lastAppUsageSampleMs >= 10_000L)
+        val needScreenEventSync = inForeground && isScreenInteractive && (now - lastScreenEventSyncMs >= 15_000L)
         val needChargeCheck = !initializedChargeSessionCheck ||
             snapshot.isCharging ||
             hasActiveChargeSessionInMemory
 
-        if (needThermalSample || needAppUsageSample || needChargeCheck) {
+        if (needThermalSample || needAppUsageSample || needScreenEventSync || needChargeCheck) {
             scope.launch {
                 try {
+                    if (needScreenEventSync) {
+                        lastScreenEventSyncMs = now
+                        val startWall = hardwareReader.getSessionStartWallMs()
+                        val durations = AppUsageManager.querySessionScreenDurations(appContext, startWall, now)
+                        if (durations != null) {
+                            hardwareReader.syncFromOsScreenEvents(
+                                windowStartWallMs = startWall,
+                                osScreenOnMs = durations.first,
+                                osScreenOffMs = durations.second
+                            )
+                            val updatedHw = hardwareReader.readSnapshot(isScreenInteractiveOverride = isScreenInteractive)
+                            _liveSnapshot.value = if (_benchMode.value == TelemetryBenchMode.LIVE_HARDWARE) {
+                                updatedHw
+                            } else {
+                                applyBenchModeOverlay(updatedHw, _benchMode.value)
+                            }
+                        }
+                    }
                     if (needAppUsageSample) {
                         lastAppUsageSampleMs = now
                         AppUsageManager.recordLiveHardwareSample(appContext, snapshot)
@@ -771,6 +791,7 @@ class BatteryRepository private constructor(
     }
 
     fun triggerManualBackgroundSessionReset() {
+        lastScreenEventSyncMs = 0L
         hardwareReader.manualResetSessionNow("Since Auto-Reset")
         AppUsageManager.onSessionAutoReset()
         AppUsageManager.trimMemory()

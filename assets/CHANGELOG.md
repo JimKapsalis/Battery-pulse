@@ -1,5 +1,15 @@
 # Battery Pulse — Changelog
 
+## [v3.1] (Build 15) — 2026-12-25
+- **APK Asset**: `assets/apk/battery-pulse-debug.apk`
+- **Fixed SOT & Sleep Accuracy**: Persists screen state across process restarts, reconstructs exact OS `SCREEN_INTERACTIVE` / `SCREEN_NON_INTERACTIVE` durations from `UsageEvents` (when Usage Access is enabled), properly splits kernel deep sleep inside screen-state transitions so sleep never leaks into SOT, prevents Midnight UsageStats from skewing unplugged sessions, removes fabricated boot standby percentages, and displays a clean `MEASURING` state instead of `100% Awake / WAKELOCKS` before sleep data is recorded.
+- **Fixed Background App Usage Tracking**: Shows background-only apps (music, GPS, messaging, VPNs), supplements Android 10+ `totalTimeForegroundServiceUsed` for `TODAY` / `LAST_24_HOURS` when `UsageEvents` misses a start event, closes foreground services on `DEVICE_SHUTDOWN`, removes artificial foreground-based background caps, uses realistic category-aware background `mA` draw, and fixes `SOT & Sleep` rows to show background-only `%` instead of total app `%`.
+- **Upgraded Liquid-Glass Circles & Charts**: Enhanced `ElectricCoreGauge`, `HealthCalibrationDial`, `DeepSleepCoreDial`, `ThermalWaveformCanvas`, `PerChargeCapacityBarChart`, 7-day Screen Time & Battery Trend, Dashboard live sparkline / Charging Curve / Oscilloscope, and 30-day Health & Li-Ion Wear curves with frosted recessed glass wells, diagonal specular rims, concentric orbital rings, luminous dual-stroke glow halos, glowing endpoint orbs, and capsule bar rails.
+- **Theme-Synced Home Screen Widget**: `BatteryPulseWidget` now mirrors your selected app theme (including light *Daylight Lab* polarity and *Pure Glass OLED* dark glass) and displays your active charge target badge (e.g., `CHARGING • 85%` / `LIMIT 85%`) directly on the home screen.
+- **Seamless Post-Update Recovery**: Fixed `BootCompletedReceiver` to handle `ACTION_MY_PACKAGE_REPLACED` so background monitoring automatically resumes after installing an APK update.
+- **In-App Version & Release Notes**: Added an **About Battery Pulse** card in Settings powered by `BuildConfig.VERSION_NAME` / `VERSION_CODE` with a translucent **What's New in v3.1** glass sheet.
+- **Release Polish & Docs Sync**: Updated remaining **Deep Sleep** copy to **SOT & Sleep** across Settings, App Usage, Dashboard, Fastlane, and `README.md` (including fixing theme count from 5 to 6 and bumping badges/links to v3.1 Build 15).
+
 ## [v3.0] (Build 14) — 2026-12-15
 - **APK Asset**: `assets/apk/battery-pulse-debug.apk`
 - **Liquid Glass Surface System & Pure Glass OLED Theme**: Added a dynamic `LiquidAmbientBackdrop` aura tinted live by battery state (charging vs. discharging vs. thermal load), multi-layer smoked-glass `TelemetryCard` surfaces with diagonal specular rim highlights, frosted translucent Top Bar and Spring-Morphing Bottom Capsule, plus a 6th **Pure Glass OLED** (`#000000` AMOLED true black) visual theme.

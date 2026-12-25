@@ -148,7 +148,8 @@ object BatteryLossCalculator {
         designCapacityMah: Int
     ): BatteryLossBreakdown {
         val designCap = designCapacityMah.coerceAtLeast(2000)
-        val effectiveScreenOnMs = if (usageTodayScreenOnMs > snap.realScreenOnTimeMs) {
+        val isFullDaySession = snap.sessionResetReason == "Since Midnight" || snap.sessionResetReason == "Since Boot"
+        val effectiveScreenOnMs = if (isFullDaySession && usageTodayScreenOnMs > snap.realScreenOnTimeMs) {
             usageTodayScreenOnMs
         } else {
             snap.realScreenOnTimeMs
@@ -156,8 +157,17 @@ object BatteryLossCalculator {
         val effectiveScreenOffMs = snap.realBackgroundTimeMs.coerceAtLeast(0L)
         val deepSleepMs = snap.deepSleepTimeMs.coerceIn(0L, effectiveScreenOffMs.coerceAtLeast(snap.deepSleepTimeMs))
         val awakeStandbyMs = (effectiveScreenOffMs - deepSleepMs).coerceAtLeast(0L)
-        val deepSleepPct = snap.deepSleepPercent.coerceIn(0f, 100f)
-        val awakeStandbyPct = (100f - deepSleepPct).coerceIn(0f, 100f)
+        val hasStandbyMeasured = effectiveScreenOffMs >= 1_000L || deepSleepMs >= 1_000L
+        val deepSleepPct = if (hasStandbyMeasured && effectiveScreenOffMs > 0L) {
+            ((deepSleepMs.toFloat() / effectiveScreenOffMs.toFloat()) * 100f).coerceIn(0f, 100f)
+        } else {
+            0f
+        }
+        val awakeStandbyPct = if (hasStandbyMeasured) {
+            (100f - deepSleepPct).coerceIn(0f, 100f)
+        } else {
+            0f
+        }
         val usedPercent = snap.usedPercentSinceLastCharge.coerceIn(0, 100)
         val totalLostMah = ((usedPercent / 100f) * designCap).roundToInt()
 
@@ -295,6 +305,7 @@ class HardwareBatteryReader(private val context: Context) {
     private var lastTickElapsedMs: Long = 0L
     private var lastTickKernelDeepSleepMs: Long = 0L
     private var baselineKernelDeepSleepMs: Long = 0L
+    private var sessionStartWallMs: Long = 0L
     private var realScreenOnTimeMs: Long = 0L
     private var realBackgroundTimeMs: Long = 0L
     private var isScreenCurrentlyOn: Boolean = true
@@ -312,6 +323,38 @@ class HardwareBatteryReader(private val context: Context) {
     private var standbyDischargedMah: Float = 0f
 
     @Synchronized
+    fun getSessionStartWallMs(): Long {
+        val nowElapsed = try { SystemClock.elapsedRealtime() } catch (_: Throwable) { System.currentTimeMillis() }
+        val rawUptime = try { SystemClock.uptimeMillis() } catch (_: Throwable) { nowElapsed }
+        val kernelDeepSleep = (nowElapsed - rawUptime).coerceAtLeast(0L)
+        ensureSessionLoaded(nowElapsed, kernelDeepSleep, wasChargingLastTick)
+        return if (sessionStartWallMs > 0L) sessionStartWallMs else (System.currentTimeMillis() - nowElapsed).coerceAtLeast(0L)
+    }
+
+    @Synchronized
+    fun syncFromOsScreenEvents(
+        windowStartWallMs: Long,
+        osScreenOnMs: Long,
+        osScreenOffMs: Long
+    ) {
+        val nowElapsed = try { SystemClock.elapsedRealtime() } catch (_: Throwable) { System.currentTimeMillis() }
+        val rawUptime = try { SystemClock.uptimeMillis() } catch (_: Throwable) { nowElapsed }
+        val kernelDeepSleep = (nowElapsed - rawUptime).coerceAtLeast(0L)
+        ensureSessionLoaded(nowElapsed, kernelDeepSleep, wasChargingLastTick)
+        // Ignore stale syncs if a session reset happened after the query started
+        if (windowStartWallMs < sessionStartWallMs - 2_000L) return
+        val sessionDeepSleep = (kernelDeepSleep - baselineKernelDeepSleepMs).coerceAtLeast(0L)
+        if (osScreenOnMs >= 0L && osScreenOffMs >= 0L && (osScreenOnMs + osScreenOffMs) > 0L) {
+            realScreenOnTimeMs = osScreenOnMs
+            realBackgroundTimeMs = maxOf(osScreenOffMs, sessionDeepSleep)
+            lastTickElapsedMs = nowElapsed
+            lastTickKernelDeepSleepMs = kernelDeepSleep
+            isScreenCurrentlyOn = try { powerManager?.isInteractive ?: isScreenCurrentlyOn } catch (_: Throwable) { isScreenCurrentlyOn }
+            saveSessionState()
+        }
+    }
+
+    @Synchronized
     private fun ensureSessionLoaded(
         nowElapsedMs: Long,
         kernelDeepSleepMs: Long,
@@ -325,13 +368,14 @@ class HardwareBatteryReader(private val context: Context) {
         val currentDay = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
 
         // If device rebooted (nowElapsedMs < savedElapsed) or first install, seed from real kernel boot timers
+        val nowWallMs = System.currentTimeMillis()
         if (savedElapsed <= 0L || nowElapsedMs < savedElapsed) {
-            val rawUptime = (nowElapsedMs - kernelDeepSleepMs).coerceAtLeast(0L)
             lastTickElapsedMs = nowElapsedMs
             lastTickKernelDeepSleepMs = kernelDeepSleepMs
             baselineKernelDeepSleepMs = 0L
+            sessionStartWallMs = (nowWallMs - nowElapsedMs).coerceAtLeast(0L)
             realScreenOnTimeMs = 0L
-            realBackgroundTimeMs = (kernelDeepSleepMs + (rawUptime * 0.16f).toLong()).coerceAtLeast(0L)
+            realBackgroundTimeMs = kernelDeepSleepMs.coerceAtLeast(0L)
             wasChargingLastTick = isChargingNow
             lastSessionDayOfYear = currentDay
             sessionResetReason = "Since Boot"
@@ -350,6 +394,7 @@ class HardwareBatteryReader(private val context: Context) {
                 .coerceIn(0L, kernelDeepSleepMs)
             baselineKernelDeepSleepMs = prefs.getLong("baseline_deep_sleep_ms", 0L)
                 .coerceIn(0L, kernelDeepSleepMs)
+            sessionStartWallMs = prefs.getLong("session_start_wall_ms", (nowWallMs - nowElapsedMs).coerceAtLeast(0L))
             realScreenOnTimeMs = prefs.getLong("real_screen_on_ms", 0L).coerceAtLeast(0L)
             realBackgroundTimeMs = prefs.getLong("real_bg_time_ms", 0L).coerceAtLeast(0L)
             wasChargingLastTick = prefs.getBoolean("was_charging", isChargingNow)
@@ -362,7 +407,8 @@ class HardwareBatteryReader(private val context: Context) {
             screenOffLostSocFloat = prefs.getFloat("screen_off_lost_soc_f", 0f).coerceAtLeast(0f)
             screenOnDischargedMah = prefs.getFloat("screen_on_discharged_mah", 0f).coerceAtLeast(0f)
             standbyDischargedMah = prefs.getFloat("standby_discharged_mah", 0f).coerceAtLeast(0f)
-            isScreenCurrentlyOn = try { powerManager?.isInteractive ?: true } catch (_: Throwable) { true }
+            val defaultInteractive = try { powerManager?.isInteractive ?: true } catch (_: Throwable) { true }
+            isScreenCurrentlyOn = prefs.getBoolean("last_screen_on", defaultInteractive)
         }
     }
 
@@ -377,6 +423,7 @@ class HardwareBatteryReader(private val context: Context) {
         lastTickElapsedMs = nowElapsedMs
         lastTickKernelDeepSleepMs = kernelDeepSleepMs
         baselineKernelDeepSleepMs = kernelDeepSleepMs
+        sessionStartWallMs = System.currentTimeMillis()
         realScreenOnTimeMs = 0L
         realBackgroundTimeMs = 0L
         wasChargingLastTick = isChargingNow
@@ -394,6 +441,7 @@ class HardwareBatteryReader(private val context: Context) {
         screenOffLostSocFloat = 0f
         screenOnDischargedMah = 0f
         standbyDischargedMah = 0f
+        isScreenCurrentlyOn = try { powerManager?.isInteractive ?: true } catch (_: Throwable) { true }
         lastSavedSessionElapsedMs = nowElapsedMs
         saveSessionState()
     }
@@ -404,9 +452,11 @@ class HardwareBatteryReader(private val context: Context) {
                 .putLong("last_tick_elapsed_ms", lastTickElapsedMs)
                 .putLong("last_tick_deep_sleep_ms", lastTickKernelDeepSleepMs)
                 .putLong("baseline_deep_sleep_ms", baselineKernelDeepSleepMs)
+                .putLong("session_start_wall_ms", sessionStartWallMs)
                 .putLong("real_screen_on_ms", realScreenOnTimeMs)
                 .putLong("real_bg_time_ms", realBackgroundTimeMs)
                 .putBoolean("was_charging", wasChargingLastTick)
+                .putBoolean("last_screen_on", isScreenCurrentlyOn)
                 .putInt("session_day", lastSessionDayOfYear)
                 .putString("reset_reason", sessionResetReason)
                 .putInt("session_start_soc", sessionStartSocPercent)
@@ -429,20 +479,25 @@ class HardwareBatteryReader(private val context: Context) {
         ensureSessionLoaded(nowElapsed, kernelDeepSleep, wasChargingLastTick)
 
         val deltaMs = (nowElapsed - lastTickElapsedMs).coerceAtLeast(0L)
+        val deltaDeepSleep = (kernelDeepSleep - lastTickKernelDeepSleepMs).coerceIn(0L, deltaMs)
         if (deltaMs > 0L) {
-            if (isScreenCurrentlyOn) {
-                realScreenOnTimeMs += deltaMs
+            val nonSleepDelta = (deltaMs - deltaDeepSleep).coerceAtLeast(0L)
+            if (isScreenCurrentlyOn && !(isScreenOn && deltaDeepSleep > 15_000L)) {
+                realScreenOnTimeMs += nonSleepDelta
+                realBackgroundTimeMs += deltaDeepSleep
             } else {
+                // If screen was off (or device just woke up after sleeping), attribute elapsed time to standby
                 realBackgroundTimeMs += deltaMs
             }
             lastTickElapsedMs = nowElapsed
             lastTickKernelDeepSleepMs = kernelDeepSleep
         }
         isScreenCurrentlyOn = isScreenOn
+        lastSavedSessionElapsedMs = nowElapsed
         saveSessionState()
     }
 
-    fun readSnapshot(overrideIntent: Intent? = null): LiveBatterySnapshot {
+    fun readSnapshot(overrideIntent: Intent? = null, isScreenInteractiveOverride: Boolean? = null): LiveBatterySnapshot {
         return try {
             val intent = overrideIntent ?: try {
                 context.registerReceiver(
@@ -669,20 +724,25 @@ class HardwareBatteryReader(private val context: Context) {
                 }
                 wasChargingLastTick = isCharging
 
-                val osInteractive = try { powerManager?.isInteractive ?: isScreenCurrentlyOn } catch (_: Throwable) { isScreenCurrentlyOn }
+                val osInteractive = isScreenInteractiveOverride ?: try { powerManager?.isInteractive ?: isScreenCurrentlyOn } catch (_: Throwable) { isScreenCurrentlyOn }
                 val deltaElapsed = (rawElapsedMs - lastTickElapsedMs).coerceAtLeast(0L)
                 val deltaDeepSleep = (currentKernelDeepSleepMs - lastTickKernelDeepSleepMs).coerceIn(0L, deltaElapsed)
 
                 if (deltaElapsed > 0L) {
                     // Split elapsed interval accurately using kernel deep sleep delta:
                     // Any time the CPU was in kernel deep sleep, the screen was guaranteed OFF.
+                    // Also guard against attributing a long gap that included deep sleep to SOT when waking up.
                     val nonSleepDelta = (deltaElapsed - deltaDeepSleep).coerceAtLeast(0L)
-                    if (isScreenCurrentlyOn && osInteractive) {
+                    val wokeFromSleepGap = deltaDeepSleep > 15_000L && deltaElapsed > 60_000L && !isScreenCurrentlyOn
+                    if (isScreenCurrentlyOn && osInteractive && !wokeFromSleepGap) {
                         realScreenOnTimeMs += nonSleepDelta
                         realBackgroundTimeMs += deltaDeepSleep
                         if (!isCharging && abs(normalizedNowMa) > 0) {
                             screenOnDischargedMah += abs(normalizedNowMa) * (nonSleepDelta / 3_600_000f)
                         }
+                    } else if (deltaDeepSleep > 30_000L && deltaElapsed > 5 * 60_000L) {
+                        // Process was likely paused/killed by Android while screen was off; count full gap as standby
+                        realBackgroundTimeMs += deltaElapsed
                     } else {
                         realBackgroundTimeMs += deltaElapsed
                     }
@@ -700,7 +760,7 @@ class HardwareBatteryReader(private val context: Context) {
                         if (deltaElapsed > 0L && deltaDeepSleep > deltaElapsed / 2L) {
                             // Majority of interval was spent in deep sleep standby
                             screenOffLostSocFloat += drop.toFloat()
-                        } else if (osInteractive || isScreenCurrentlyOn) {
+                        } else if (osInteractive && isScreenCurrentlyOn) {
                             screenOnLostSocFloat += drop.toFloat()
                         } else {
                             screenOffLostSocFloat += drop.toFloat()
@@ -716,21 +776,18 @@ class HardwareBatteryReader(private val context: Context) {
                 }
             }
 
-            // Use real kernel deep sleep since session reset; if on "Since Boot" with < 60s screen-off, show kernel boot deep sleep
+            // Use real kernel deep sleep since session reset (or since boot on fresh install without fabricating fake uptime %)
             val rawSessionDeepSleepMs = (currentKernelDeepSleepMs - baselineKernelDeepSleepMs).coerceAtLeast(0L)
             val isExplicitSessionReset = baselineKernelDeepSleepMs > 0L
-            val useSessionStandby = isExplicitSessionReset ||
-                (rawSessionDeepSleepMs >= 60_000L && realBackgroundTimeMs >= 60_000L)
 
             val effectiveDeepSleepMs: Long
             val effectiveBackgroundMs: Long
-            if (useSessionStandby) {
+            if (isExplicitSessionReset) {
                 effectiveBackgroundMs = maxOf(realBackgroundTimeMs, rawSessionDeepSleepMs)
                 effectiveDeepSleepMs = rawSessionDeepSleepMs.coerceIn(0L, effectiveBackgroundMs)
             } else {
-                val bootAwakeStandbyMs = (rawUptimeMs * 0.08f).toLong().coerceAtLeast(0L)
                 effectiveDeepSleepMs = currentKernelDeepSleepMs.coerceAtLeast(0L)
-                effectiveBackgroundMs = (effectiveDeepSleepMs + bootAwakeStandbyMs).coerceAtLeast(effectiveDeepSleepMs)
+                effectiveBackgroundMs = maxOf(realBackgroundTimeMs, effectiveDeepSleepMs)
             }
 
             val totalSessionMs = (realScreenOnTimeMs + effectiveBackgroundMs).coerceAtLeast(1L)

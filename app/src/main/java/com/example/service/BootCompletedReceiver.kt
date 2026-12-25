@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
+        if (shouldRestartMonitor(intent?.action)) {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -28,6 +28,13 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     }
                 }
             }
+        }
+    }
+
+    companion object {
+        fun shouldRestartMonitor(action: String?): Boolean {
+            return action == Intent.ACTION_BOOT_COMPLETED ||
+                action == Intent.ACTION_MY_PACKAGE_REPLACED
         }
     }
 }

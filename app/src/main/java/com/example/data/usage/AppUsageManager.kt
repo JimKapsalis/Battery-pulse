@@ -426,6 +426,19 @@ object AppUsageManager {
                         ) {
                             isScreenInteractive = false
                         }
+                        if (event.eventType == UsageEvents.Event.DEVICE_SHUTDOWN) {
+                            // Close all active foreground services when the device powers off
+                            for ((svcPkg, svcStart) in activeFgServiceMap) {
+                                val clampedStart = max(svcStart, startTime)
+                                if (ts > clampedStart) {
+                                    val delta = (ts - clampedStart).coerceAtMost(maxWindowMs)
+                                    val entry = packageUsageMap.getOrPut(svcPkg) { RawPackageUsage() }
+                                    entry.backgroundServiceMs = (entry.backgroundServiceMs + delta).coerceAtMost(maxWindowMs)
+                                    if (ts > entry.lastTimeUsedMs) entry.lastTimeUsedMs = ts
+                                }
+                            }
+                            activeFgServiceMap.clear()
+                        }
                         currentFgPkg = null
                         currentFgClasses.clear()
                     }
@@ -520,10 +533,13 @@ object AppUsageManager {
         } catch (_: Throwable) {
         }
 
-        // 2. Supplement with strictly-filtered DAILY UsageStats buckets ONLY when UsageEvents are unavailable
-        // or for LAST_7_DAYS (where raw UsageEvents older than a few days may be pruned).
-        // CRITICAL: Filter out weekly/monthly/yearly buckets (bucketSpan > 30h) that UsageStatsManager returns alongside daily buckets!
-        if (!hasProcessedUsageEvents || timeRange == UsageTimeRange.LAST_7_DAYS) {
+        // 2. Query strictly-filtered DAILY UsageStats buckets (bucketSpan <= 30h)
+        // Always supplement background service time (totalTimeForegroundServiceUsed on API 29+) when UsageEvents
+        // missed the service START event before the query window; supplement foreground time only when UsageEvents
+        // are unavailable or for LAST_7_DAYS where older events may be pruned.
+        val needFgFromBuckets = !hasProcessedUsageEvents || timeRange == UsageTimeRange.LAST_7_DAYS
+        val needBgFromBuckets = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || needFgFromBuckets
+        if (needFgFromBuckets || needBgFromBuckets) {
             try {
                 val dailyStats = usageStatsManager.queryUsageStats(
                     UsageStatsManager.INTERVAL_DAILY,
@@ -560,25 +576,30 @@ object AppUsageManager {
 
                     val fgMs = (stat.totalTimeInForeground * overlapRatio).toLong().coerceIn(0L, maxWindowMs)
                     val bgServiceMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        (stat.totalTimeForegroundServiceUsed * overlapRatio).toLong()
-                            .coerceIn(0L, (maxWindowMs - fgMs).coerceAtLeast(0L))
+                        (stat.totalTimeForegroundServiceUsed * overlapRatio).toLong().coerceIn(0L, maxWindowMs)
                     } else 0L
 
                     if (fgMs > 1_000L || bgServiceMs > 1_000L) {
-                        bucketFgSumMap[pkg] = ((bucketFgSumMap[pkg] ?: 0L) + fgMs).coerceAtMost(maxWindowMs)
-                        bucketBgSumMap[pkg] = ((bucketBgSumMap[pkg] ?: 0L) + bgServiceMs).coerceAtMost(maxWindowMs)
+                        if (fgMs > 1_000L) {
+                            bucketFgSumMap[pkg] = ((bucketFgSumMap[pkg] ?: 0L) + fgMs).coerceAtMost(maxWindowMs)
+                        }
+                        if (bgServiceMs > 1_000L) {
+                            bucketBgSumMap[pkg] = ((bucketBgSumMap[pkg] ?: 0L) + bgServiceMs).coerceAtMost(maxWindowMs)
+                        }
                         bucketLastUsedMap[pkg] = max(bucketLastUsedMap[pkg] ?: 0L, stat.lastTimeUsed)
                     }
                 }
 
-                for ((pkg, bucketFgMs) in bucketFgSumMap) {
+                val allBucketPkgs = bucketFgSumMap.keys + bucketBgSumMap.keys
+                for (pkg in allBucketPkgs) {
                     val entry = packageUsageMap.getOrPut(pkg) { RawPackageUsage() }
-                    if (!hasProcessedUsageEvents || timeRange == UsageTimeRange.LAST_7_DAYS) {
+                    val bucketFgMs = bucketFgSumMap[pkg] ?: 0L
+                    if (needFgFromBuckets && bucketFgMs > 0L) {
                         entry.foregroundMs = max(entry.foregroundMs, bucketFgMs).coerceAtMost(maxWindowMs)
                     }
                     val bgMs = bucketBgSumMap[pkg] ?: 0L
-                    if (entry.backgroundServiceMs == 0L && bgMs > 0L) {
-                        entry.backgroundServiceMs = bgMs.coerceAtMost((maxWindowMs - entry.foregroundMs).coerceAtLeast(0L))
+                    if (bgMs > entry.backgroundServiceMs) {
+                        entry.backgroundServiceMs = bgMs.coerceAtMost(maxWindowMs)
                     }
                     val lastUsed = bucketLastUsedMap[pkg] ?: 0L
                     if (lastUsed > entry.lastTimeUsedMs) {
@@ -618,12 +639,14 @@ object AppUsageManager {
             } else {
                 pkg.startsWith("com.android.") || pkg.startsWith("com.miui.") || pkg.startsWith("com.xiaomi.") || pkg == "android"
             }
-            // Enforce per-app physical ceiling: foreground + background in this window cannot exceed maxWindowMs
+            // Enforce per-app physical ceiling: foreground and background service time cannot exceed the elapsed window
             raw.foregroundMs = raw.foregroundMs.coerceIn(0L, maxWindowMs)
-            val remainingWindowForBg = (maxWindowMs - raw.foregroundMs).coerceAtLeast(0L)
-            raw.backgroundServiceMs = raw.backgroundServiceMs.coerceIn(0L, minOf(remainingWindowForBg, raw.foregroundMs * 2L + 45 * 60_000L))
+            raw.backgroundServiceMs = raw.backgroundServiceMs.coerceIn(0L, maxWindowMs)
 
-            raw.foregroundMs >= 5_000L && (!isPureSystem || isLauncherApp || raw.foregroundMs >= 60_000L)
+            val hasMeaningfulFg = raw.foregroundMs >= 5_000L
+            val hasMeaningfulBg = raw.backgroundServiceMs >= 30_000L
+            (hasMeaningfulFg || hasMeaningfulBg) &&
+                (!isPureSystem || isLauncherApp || raw.foregroundMs >= 60_000L || raw.backgroundServiceMs >= 5 * 60_000L)
         }
 
         // Physical wall-clock cap: total screen time across all apps cannot exceed elapsed window
@@ -637,7 +660,7 @@ object AppUsageManager {
 
         // Physical wall-clock cap for background service time: never exceed elapsed window
         val rawTotalBackgroundTimeMs = activePackages.values.sumOf { it.backgroundServiceMs }
-        val totalBackgroundTimeMs = rawTotalBackgroundTimeMs.coerceAtMost((maxWindowMs - totalScreenTimeMs / 2L).coerceAtLeast(30 * 60_000L))
+        val totalBackgroundTimeMs = rawTotalBackgroundTimeMs.coerceAtMost(maxWindowMs)
 
         // Steady-state hardware discharge current baseline (prevents momentary 1.6A spikes from distorting historical drain)
         val baseDeviceMa = abs(liveDeviceDischargeMa).coerceIn(250, 520)
@@ -645,7 +668,7 @@ object AppUsageManager {
         val referenceScreenMa = baseDeviceMa.coerceIn(280, 440)
 
         val rawItems = activePackages.map { (pkg, raw) ->
-            val scaledFgMs = (raw.foregroundMs * screenScaleFactor).toLong().coerceAtLeast(1_000L)
+            val scaledFgMs = (raw.foregroundMs * screenScaleFactor).toLong().coerceAtLeast(0L)
             val appInfo = resolveApplicationInfo(pm, pkg)
             val label = when {
                 appInfo != null -> try {
@@ -682,14 +705,22 @@ object AppUsageManager {
             }
 
             val fgHours = scaledFgMs / 3_600_000f
-            val effectiveBgHours = (raw.backgroundServiceMs / 3_600_000f).coerceAtMost(fgHours * 1.2f + 0.35f)
-            val appBackgroundMa = (appForegroundMa * 0.032f).roundToInt().coerceIn(4, 16)
+            val effectiveBgHours = (raw.backgroundServiceMs / 3_600_000f).coerceIn(0f, maxWindowMs / 3_600_000f)
+            val appBackgroundMa = when {
+                categoryLabel.contains("Navigation", ignoreCase = true) || categoryLabel.contains("GPS", ignoreCase = true) -> 65
+                categoryLabel.contains("Audio", ignoreCase = true) || categoryLabel.contains("Music", ignoreCase = true) -> 34
+                categoryLabel.contains("Video", ignoreCase = true) -> 42
+                categoryLabel.contains("Gaming", ignoreCase = true) -> 28
+                categoryLabel.contains("Social", ignoreCase = true) -> 18
+                isSystem -> 10
+                else -> (appForegroundMa * 0.055f).roundToInt().coerceIn(10, 26)
+            }
 
             val fgDrainMah = fgHours * appForegroundMa
             val bgDrainMah = effectiveBgHours * appBackgroundMa
             val launchSpikeMah = (raw.launchCount.coerceAtMost(80) * 0.08f)
 
-            val totalAppDrainMah = (fgDrainMah + bgDrainMah + launchSpikeMah).coerceAtLeast(0.2f)
+            val totalAppDrainMah = (fgDrainMah + bgDrainMah + launchSpikeMah).coerceAtLeast(0.1f)
             val batteryPctUsed = ((totalAppDrainMah / safeCapacityMah.toFloat()) * 100f).coerceIn(0.01f, 100f)
 
             val avgVoltageV = if (hasLiveSamples && liveAcc != null) {
@@ -697,12 +728,13 @@ object AppUsageManager {
             } else {
                 (liveVoltageMv.coerceIn(3400, 4450)) / 1000f
             }
-            val effectiveAvgMa = appForegroundMa
+            val effectiveAvgMa = if (scaledFgMs >= 5_000L) appForegroundMa else appBackgroundMa
             val avgWatts = (effectiveAvgMa / 1000f) * avgVoltageV
 
-            val isHighBg = bgDrainMah >= 8f && raw.backgroundServiceMs >= 10 * 60_000L
+            val isHighBg = bgDrainMah >= 6f && raw.backgroundServiceMs >= 10 * 60_000L
 
             val drainCause = when {
+                scaledFgMs < 5_000L && raw.backgroundServiceMs >= 30_000L -> "Background Service (${appBackgroundMa} mA)"
                 effectiveAvgMa >= 520 -> "Heavy Power Draw ($effectiveAvgMa mA)"
                 isHighBg -> "Foreground + Background Service"
                 raw.launchCount >= 20 -> "Frequent Wakeups (${raw.launchCount}×)"
@@ -724,7 +756,7 @@ object AppUsageManager {
                 usagePercentage = 0f,
                 avgCurrentMa = effectiveAvgMa,
                 avgPowerWatts = avgWatts,
-                launchCount = raw.launchCount.coerceAtLeast(1),
+                launchCount = raw.launchCount.coerceAtLeast(if (scaledFgMs > 0L) 1 else 0),
                 lastTimeUsedMs = raw.lastTimeUsedMs,
                 drainCauseLabel = drainCause,
                 isHighBackgroundDrainer = isHighBg,
@@ -1205,6 +1237,87 @@ object AppUsageManager {
         val best = segments.lastOrNull() ?: packageName.substringAfterLast('.')
         return best.replace('_', ' ').replaceFirstChar {
             if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString()
+        }
+    }
+
+    /**
+     * Reconstructs exact OS-recorded Screen-On and Screen-Off durations within [startWallMs, endWallMs]
+     * using UsageEvents (SCREEN_INTERACTIVE / SCREEN_NON_INTERACTIVE / DEVICE_SHUTDOWN).
+     * Returns null when Usage Access is not granted or when no events are available.
+     */
+    fun querySessionScreenDurations(
+        context: Context,
+        startWallMs: Long,
+        endWallMs: Long = System.currentTimeMillis()
+    ): Pair<Long, Long>? {
+        if (endWallMs <= startWallMs + 1_000L) return null
+        if (!hasUsageStatsPermission(context)) return null
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+        return try {
+            val lookbackStart = (startWallMs - 12L * 3_600_000L).coerceAtLeast(0L)
+            val events = usm.queryEvents(lookbackStart, endWallMs)
+            val event = UsageEvents.Event()
+            var hasAnyScreenEvent = false
+            var isScreenOn = false
+            var lastTs = startWallMs
+            var screenOnMs = 0L
+            var screenOffMs = 0L
+
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                val ts = event.timeStamp
+                val type = event.eventType
+                if (ts < startWallMs) {
+                    when (type) {
+                        UsageEvents.Event.SCREEN_INTERACTIVE -> {
+                            hasAnyScreenEvent = true
+                            isScreenOn = true
+                        }
+                        UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                        UsageEvents.Event.DEVICE_SHUTDOWN -> {
+                            hasAnyScreenEvent = true
+                            isScreenOn = false
+                        }
+                        UsageEvents.Event.ACTIVITY_RESUMED,
+                        UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                            isScreenOn = true
+                        }
+                    }
+                    continue
+                }
+                if (ts > endWallMs) break
+                val delta = (ts - lastTs).coerceAtLeast(0L)
+                if (delta > 0L) {
+                    if (isScreenOn) screenOnMs += delta else screenOffMs += delta
+                }
+                lastTs = ts
+                when (type) {
+                    UsageEvents.Event.SCREEN_INTERACTIVE -> {
+                        hasAnyScreenEvent = true
+                        isScreenOn = true
+                    }
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                    UsageEvents.Event.DEVICE_SHUTDOWN -> {
+                        hasAnyScreenEvent = true
+                        isScreenOn = false
+                    }
+                    UsageEvents.Event.ACTIVITY_RESUMED,
+                    UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                        hasAnyScreenEvent = true
+                        isScreenOn = true
+                    }
+                }
+            }
+
+            if (!hasAnyScreenEvent) return null
+            val finalDelta = (endWallMs - lastTs).coerceAtLeast(0L)
+            if (finalDelta > 0L) {
+                if (isScreenOn) screenOnMs += finalDelta else screenOffMs += finalDelta
+            }
+            val totalWindow = (endWallMs - startWallMs).coerceAtLeast(1L)
+            screenOnMs.coerceIn(0L, totalWindow) to screenOffMs.coerceIn(0L, totalWindow)
+        } catch (_: Throwable) {
+            null
         }
     }
 
